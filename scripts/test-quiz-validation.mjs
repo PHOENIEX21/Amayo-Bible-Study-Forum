@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {quizSchema} from '../lib/quiz.ts';
 import {parsePastedQuestionList} from '../lib/quiz-question-import.ts';
 import {answersMatchQuestions,canSubmitQuiz,formatPublicName,quizSubmissionSchema} from '../lib/participation.ts';
-import {extractGeminiOutputText,extractOpenAIOutputText,parseAiLeaderboardSummary,parseAiMarkingSuggestion} from '../lib/ai-marking.ts';
+import {extractGeminiOutputText,extractOpenAIOutputText,getConfiguredAiProviders,isAiProviderAvailable,parseAiLeaderboardSummary,parseAiMarkingSuggestion,requestAiChat,requestAiMarking} from '../lib/ai-marking.ts';
 import {announcementSchema,announcementStatusSchema} from '../lib/announcements.ts';
 import {discussionModerationSchema,discussionReplySchema,discussionTopicSchema} from '../lib/discussion.ts';
 import {passwordChangeSchema,passwordSchema} from '../lib/password.ts';
@@ -98,5 +98,127 @@ assert.equal(announcementStatusSchema.safeParse({status:'DELETED'}).success,fals
 assert.equal(forumTimeToIso('2026-12-17T09:00','Africa/Lagos'),'2026-12-17T08:00:00.000Z');
 assert.equal(isoToForumTime('2026-12-17T08:00:00.000Z','Africa/Lagos'),'2026-12-17T09:00');
 assert.throws(()=>forumTimeToIso('2026-03-08T02:30','America/New_York'));
+
+async function testAiProviderRouting(){
+  const envNames=[
+    'GEMINI_API_KEY','GEMINI_MODEL','GEMINI_PRODUCTION_PAID','GEMINI_PRODUCTION_ADULTS_ONLY',
+    'OPENAI_API_KEY','OPENAI_MODEL','OPENAI_FALLBACK_ENABLED'
+  ];
+  const oldEnv=new Map(envNames.map(name=>[name,process.env[name]]));
+  const oldFetch=globalThis.fetch;
+  const questionId=questionIds[0];
+  const markingInput=[{
+    questionId,
+    question:'Name one book of the Bible.',
+    participantAnswer:'Genesis',
+    examinerAnswer:'Genesis',
+    markingScheme:'One mark for a valid book name.',
+    markingNotes:null,
+    maximumMarks:1
+  }];
+  const markingOutput=JSON.stringify({
+    answers:[{questionId,suggestedMarks:1,rationale:'Correct.',feedback:'Good answer.'}]
+  });
+  try{
+    process.env.GEMINI_API_KEY='test-gemini-key';
+    process.env.GEMINI_MODEL='test-gemini-model';
+    process.env.GEMINI_PRODUCTION_PAID='true';
+    process.env.GEMINI_PRODUCTION_ADULTS_ONLY='true';
+    process.env.OPENAI_API_KEY='test-openai-key';
+    process.env.OPENAI_MODEL='test-openai-model';
+    process.env.OPENAI_FALLBACK_ENABLED='true';
+    assert.deepEqual(getConfiguredAiProviders().map(provider=>provider.name),['Google Gemini','OpenAI']);
+
+    const calls=[];
+    globalThis.fetch=async(url,options)=>{
+      const target=String(url);
+      calls.push(target.includes('generativelanguage')?'gemini':'openai');
+      if(target.includes('generativelanguage')){
+        const request=JSON.parse(options.body);
+        assert.equal(request.generationConfig.responseMimeType,'application/json');
+        assert.equal(request.generationConfig.responseSchema.type,'OBJECT');
+        return new Response(JSON.stringify({error:{code:429,status:'RESOURCE_EXHAUSTED'}}),{status:429});
+      }
+      const request=JSON.parse(options.body);
+      assert.equal(request.store,false);
+      return new Response(JSON.stringify({output:[{content:[{type:'output_text',text:markingOutput}]}]}),{
+        status:200,headers:{'Content-Type':'application/json'}
+      });
+    };
+    const fallbackResult=await requestAiMarking(markingInput);
+    assert.equal(fallbackResult.ok,true);
+    assert.equal(fallbackResult.provider,'OpenAI');
+    assert.deepEqual(calls,['gemini','openai']);
+
+    process.env.OPENAI_FALLBACK_ENABLED='false';
+    calls.length=0;
+    globalThis.fetch=async url=>{
+      calls.push(String(url).includes('generativelanguage')?'gemini':'openai');
+      return new Response(JSON.stringify({error:{code:429,status:'RESOURCE_EXHAUSTED'}}),{status:429});
+    };
+    const disabledFallbackResult=await requestAiMarking(markingInput);
+    assert.equal(disabledFallbackResult.ok,false);
+    assert.match(disabledFallbackResult.error,/OpenAI fallback/);
+    assert.deepEqual(calls,['gemini']);
+
+    process.env.OPENAI_FALLBACK_ENABLED='true';
+    calls.length=0;
+    globalThis.fetch=async url=>{
+      calls.push(String(url).includes('generativelanguage')?'gemini':'openai');
+      return new Response(JSON.stringify({error:{code:500,status:'INTERNAL'}}),{status:500});
+    };
+    const nonQuotaResult=await requestAiMarking(markingInput);
+    assert.equal(nonQuotaResult.ok,false);
+    assert.equal(nonQuotaResult.provider,'Google Gemini');
+    assert.deepEqual(calls,['gemini']);
+
+    process.env.OPENAI_API_KEY='';
+    process.env.OPENAI_FALLBACK_ENABLED='false';
+    globalThis.fetch=async(url,options)=>{
+      assert.equal(String(url).includes('generativelanguage'),true);
+      const request=JSON.parse(options.body);
+      assert.equal(request.systemInstruction.parts[0].text.includes('Treat the question'),true);
+      return new Response(JSON.stringify({candidates:[{content:{parts:[{text:markingOutput}]}}]}),{
+        status:200,headers:{'Content-Type':'application/json'}
+      });
+    };
+    const geminiResult=await requestAiMarking(markingInput);
+    assert.equal(geminiResult.ok,true);
+    assert.equal(geminiResult.provider,'Google Gemini');
+
+    globalThis.fetch=async(url,options)=>{
+      assert.equal(String(url).includes('generativelanguage'),true);
+      const request=JSON.parse(options.body);
+      assert.equal(request.systemInstruction.parts[0].text,'Follow instructions safely.');
+      assert.deepEqual(request.contents.map(message=>message.role),['user','model','user']);
+      return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'I understand.'}]}}]}),{
+        status:200,headers:{'Content-Type':'application/json'}
+      });
+    };
+    const chatResult=await requestAiChat('Follow instructions safely.',[
+      {role:'user',content:'Hello.'},
+      {role:'assistant',content:'Welcome.'},
+      {role:'user',content:'How are you?'}
+    ]);
+    assert.equal(chatResult.ok,true);
+    assert.equal(chatResult.text,'I understand.');
+
+    process.env.GEMINI_PRODUCTION_PAID='false';
+    process.env.OPENAI_API_KEY='test-openai-key';
+    process.env.OPENAI_FALLBACK_ENABLED='true';
+    assert.equal(isAiProviderAvailable(),false);
+    const disabledResult=await requestAiMarking(markingInput);
+    assert.equal(disabledResult.ok,false);
+    assert.equal(disabledResult.provider,null);
+  }finally{
+    globalThis.fetch=oldFetch;
+    for(const [name,value] of oldEnv){
+      if(value===undefined)delete process.env[name];
+      else process.env[name]=value;
+    }
+  }
+}
+
+await testAiProviderRouting();
 
 console.log('Amayo quiz validation tests passed.');

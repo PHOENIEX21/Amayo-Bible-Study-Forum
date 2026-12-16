@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {getSession} from '@/lib/auth';
 import {db} from '@/lib/db';
 import {answersMatchQuestions,canSubmitQuiz,quizSubmissionSchema} from '@/lib/participation';
+import {isAiProviderAvailable} from '@/lib/ai-marking';
 
 type RouteContext={params:Promise<{id:string}>};
 
@@ -16,7 +17,6 @@ export async function POST(request:Request,{params}:RouteContext){
   if(!canSubmitQuiz(session.role))return NextResponse.json({error:'Member access is required.'},{status:403});
   const {id}=await params;
   if(!z.string().uuid().safeParse(id).success)return NextResponse.json({error:'Quiz not found.'},{status:404});
-  const apiKey=process.env.OPENAI_API_KEY?.trim();
   let body:unknown;
   try{
     body=await request.json();
@@ -26,7 +26,7 @@ export async function POST(request:Request,{params}:RouteContext){
   const requestSchema=quizSubmissionSchema.extend({externalProcessingConfirmed:z.boolean().optional()});
   const parsed=requestSchema.safeParse(body);
   if(!parsed.success)return NextResponse.json({error:'Answer every question with a response before submitting.'},{status:400});
-  const shouldAutoMark=Boolean(apiKey&&parsed.data.externalProcessingConfirmed);
+  const shouldAutoMark=isAiProviderAvailable()&&Boolean(parsed.data.externalProcessingConfirmed);
 
   try{
     const result=await db().begin(async tx=>{
@@ -65,6 +65,14 @@ export async function POST(request:Request,{params}:RouteContext){
           VALUES(${submission.id},${id}::uuid,${quiz.current_version},${answer.questionId},${answer.answerText})
         `;
       }
+      await tx`
+        UPDATE amayo_quiz_ai_summaries
+        SET status='FAILED',summary=NULL,attempts=0,started_at=NULL,
+          error='A new submission arrived after the last explanation; generate a fresh review.',
+          updated_at=now()
+        WHERE quiz_id=${id}::uuid AND version=${quiz.current_version}
+          AND status IN ('COMPLETED','PROCESSING')
+      `;
       await tx`
         INSERT INTO amayo_audit_events(actor_id,action,entity,entity_id,new_data)
         VALUES(${session.userId},'QUIZ_SUBMITTED','quiz_submission',${submission.id},

@@ -14,7 +14,7 @@ export default function AiMarkingTestButton({available}:{available:boolean}){
   const [result,setResult]=useState<TestResult|null>(null);
 
   async function runTest(){
-    if(!window.confirm('This test sends a fixed, synthetic Bible-study question and answer to Google Gemini. Google may use free-tier prompts and responses to improve its products. No participant submission or personal information is sent. Continue?'))return;
+    if(!window.confirm('This test sends only a fixed, synthetic Bible-study question and answer to Google Gemini. No participant submission or personal information is sent. Google data handling depends on your Gemini API tier. Continue?'))return;
     setBusy(true);
     setError('');
     setResult(null);
@@ -38,8 +38,8 @@ export default function AiMarkingTestButton({available}:{available:boolean}){
   }
 
   return <section className="panel" aria-labelledby="ai-test-heading">
-    <h2 id="ai-test-heading">Test free AI provider</h2>
-    <p>Gemini free tier is used only with a fixed synthetic sample here. Google may use free-tier prompts and responses to improve its products; never use the free-tier test with real participant answers.</p>
+    <h2 id="ai-test-heading">Test Gemini with a synthetic sample</h2>
+    <p>This test sends only a fixed sample, never participant answers. Google’s data handling depends on your Gemini API tier; do not use unpaid Gemini quota for participant data.</p>
     {!available&&<p className="session-notice">To enable this test, add GEMINI_API_KEY and set GEMINI_TEST_ADULTS_ONLY=true only if the Forum is limited to adults (18+), then restart the app. Google Gemini API terms prohibit use in apps directed to or likely accessed by under-18s.</p>}
     {error&&<p className="form-error" role="alert">{error}</p>}
     {result&&<div className="session-notice" role="status"><b>{result.provider} test succeeded ({result.model}).</b><p>Suggested score: {result.suggestion.suggestedMarks} / 1</p><p>{result.suggestion.rationale}</p><p>{result.suggestion.feedback}</p><p>This test does not change any submission or marks.</p></div>}

@@ -18,17 +18,17 @@ export type ReviewQuestion={
   aiRationale:string|null;
 };
 
-export default function SubmissionReviewForm({submissionId,questions,reviewedAt,aiReviewStatus,aiModel,aiMarkingAvailable}:{submissionId:string;questions:ReviewQuestion[];reviewedAt:string|null;aiReviewStatus:string;aiModel:string|null;aiMarkingAvailable:boolean}){
+export default function SubmissionReviewForm({submissionId,questions,reviewedAt,aiReviewStatus,aiModel,aiMarkingAvailable,aiProviderDisclosure,aiConsent}:{submissionId:string;questions:ReviewQuestion[];reviewedAt:string|null;aiReviewStatus:string;aiModel:string|null;aiMarkingAvailable:boolean;aiProviderDisclosure:string;aiConsent:boolean}){
   const router=useRouter();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
-  const [suggestions,setSuggestions]=useState<Record<string,{suggestedMarks:number;rationale:string;feedback:string}>>({});
+  const [suggestions,setSuggestions]=useState<Record<string,{suggestedMarks:number;rationale:string;feedback:string;provider:string;model:string}>>({});
   const [suggestionBusy,setSuggestionBusy]=useState('');
   const [suggestionError,setSuggestionError]=useState('');
 
   async function requestSuggestion(questionId:string){
-    if(!window.confirm('Send this question, participant answer, model answer, and marking guidance to OpenAI for an optional marking suggestion? Participant name and email are excluded. OpenAI API content is not used to train models by default, but may be retained in abuse-monitoring logs for up to 30 days. Usage-based API charges apply. The AI will not enter or save final marks. Continue?'))return;
+    if(!window.confirm(`Send this question, participant answer, model answer, and marking guidance to ${aiProviderDisclosure} for an optional marking suggestion? Participant name and email are excluded. Usage-based provider charges may apply. The AI will not enter or save final marks. Continue?`))return;
     setSuggestionBusy(questionId);
     setSuggestionError('');
     try{
@@ -42,7 +42,7 @@ export default function SubmissionReviewForm({submissionId,questions,reviewedAt,
         setSuggestionError(result.error||'Could not create an AI suggestion.');
         return;
       }
-      setSuggestions(previous=>({...previous,[questionId]:result.suggestion}));
+      setSuggestions(previous=>({...previous,[questionId]:{...result.suggestion,provider:result.provider,model:result.model}}));
     }catch{
       setSuggestionError('Could not reach the Forum. Try again.');
     }finally{
@@ -86,6 +86,7 @@ export default function SubmissionReviewForm({submissionId,questions,reviewedAt,
     {aiReviewStatus==='COMPLETED'&&<p className="session-notice">AI marked this submission{aiModel?` with ${aiModel}`:''}. The AI marks and rationale are saved and can be used for released standings; you may enter master marks below to override them.</p>}
     {aiReviewStatus==='FAILED'&&<p className="form-error">Automatic AI marking failed. Review every answer manually before the results can be released.</p>}
     {aiReviewStatus==='PENDING'&&<p className="session-notice">AI marking is pending. You can review this submission manually if needed.</p>}
+    {aiMarkingAvailable&&!aiConsent&&<p className="session-notice">The participant did not opt in to AI processing. Mark this submission manually.</p>}
     {error&&<p className="form-error" role="alert">{error}</p>}
     {message&&<p className="session-notice" role="status">{message}</p>}
     {suggestionError&&<p className="form-error" role="alert">{suggestionError}</p>}
@@ -96,8 +97,8 @@ export default function SubmissionReviewForm({submissionId,questions,reviewedAt,
       <p className="preview-question-text">{question.answerText}</p>
       <details><summary>Model answer / marking reference</summary><p>{question.modelAnswer}</p>{question.markingNotes&&<p><b>Notes:</b> {question.markingNotes}</p>}</details>
       {question.aiSuggestedMarks!==null&&<div className="session-notice"><b>Saved AI mark: {question.aiSuggestedMarks} / {question.maximumMarks}</b>{question.aiRationale&&<p><b>AI rationale:</b> {question.aiRationale}</p>}{question.aiFeedback&&<p><b>AI feedback:</b> {question.aiFeedback}</p>}</div>}
-      {aiMarkingAvailable&&<button className="button-outline" type="button" disabled={Boolean(suggestionBusy)} onClick={()=>requestSuggestion(question.questionId)}>{suggestionBusy===question.questionId?'Requesting suggestion…':'Get optional AI suggestion'}</button>}
-      {suggestions[question.questionId]&&<div className="session-notice" role="status"><b>AI suggestion only — not saved or final:</b><p>Suggested marks: {suggestions[question.questionId].suggestedMarks} / {question.maximumMarks}</p><p>Rationale: {suggestions[question.questionId].rationale}</p><p>Suggested feedback: {suggestions[question.questionId].feedback}</p><p>Review the answer yourself and enter the final marks and feedback below.</p></div>}
+      {aiMarkingAvailable&&aiConsent&&<button className="button-outline" type="button" disabled={Boolean(suggestionBusy)} onClick={()=>requestSuggestion(question.questionId)}>{suggestionBusy===question.questionId?'Requesting suggestion…':'Get optional AI suggestion'}</button>}
+      {suggestions[question.questionId]&&<div className="session-notice" role="status"><b>AI suggestion only — not saved or final ({suggestions[question.questionId].provider}, {suggestions[question.questionId].model}):</b><p>Suggested marks: {suggestions[question.questionId].suggestedMarks} / {question.maximumMarks}</p><p>Rationale: {suggestions[question.questionId].rationale}</p><p>Suggested feedback: {suggestions[question.questionId].feedback}</p><p>Review the answer yourself and enter the final marks and feedback below.</p></div>}
       <label htmlFor={`marks-${question.questionId}`}>Marks awarded (0–{question.maximumMarks})
         <input id={`marks-${question.questionId}`} name={`marks-${question.questionId}`} type="number" min="0" max={question.maximumMarks} step="0.01" defaultValue={question.marksAwarded??''} required/>
       </label>

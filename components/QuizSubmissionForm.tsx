@@ -5,7 +5,7 @@ import {useState} from 'react';
 
 type QuizQuestion={id:string;orderIndex:number;questionText:string;maximumMarks:number};
 
-export default function QuizSubmissionForm({quizId,quizType,questions,aiMarkingAvailable}:{quizId:string;quizType:string;questions:QuizQuestion[];aiMarkingAvailable:boolean}){
+export default function QuizSubmissionForm({quizId,quizType,questions,aiMarkingAvailable,aiProviderDisclosure}:{quizId:string;quizType:string;questions:QuizQuestion[];aiMarkingAvailable:boolean;aiProviderDisclosure:string}){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [submitted,setSubmitted]=useState(false);
@@ -34,7 +34,7 @@ export default function QuizSubmissionForm({quizId,quizType,questions,aiMarkingA
         :result.aiReviewStatus==='FAILED'
           ?'Your answer was saved, but AI marking could not finish. The master can review it manually.'
           :aiConsent
-            ?'Your answer was saved. AI marking will start automatically after the quiz closes; the master can review or adjust the marks.'
+            ?'Your answer was saved. The master may request AI marking before the quiz closes, or it will be marked automatically after closing; the master can review or adjust the marks.'
             :'Your answer was saved. The master will review it manually.');
       setSubmitted(true);
     }catch{
@@ -56,7 +56,7 @@ export default function QuizSubmissionForm({quizId,quizType,questions,aiMarkingA
       </label>
     </fieldset>)}
     <p className="session-notice">Write your full answer in the box above and submit it once. Answers cannot be changed after submission.</p>
-    {aiMarkingAvailable?<label className="ai-consent-option"><input type="checkbox" checked={aiConsent} onChange={event=>setAiConsent(event.target.checked)}/><span><strong>Choose automatic AI marking (optional).</strong> If selected, after the quiz closes your answer, the question (if entered), and examiner’s answer/marking guide will be sent to OpenAI for marking and may be used to explain the top-three results to the master. Your name and email are not sent. Vercel checks for marking jobs about every 15 minutes; the master can review or change the marks. If unchecked, the master marks your answer manually.</span></label>:<p className="session-notice">Automatic AI marking is not configured. The master will review your answer manually.</p>}
+    {aiMarkingAvailable?<label className="ai-consent-option"><input type="checkbox" checked={aiConsent} onChange={event=>setAiConsent(event.target.checked)}/><span><strong>Allow AI marking (optional).</strong> If selected, your answer, the question (if entered), and examiner’s answer/marking guide may be sent to {aiProviderDisclosure} when the master requests a review or automatically after the quiz closes. They may also be used to explain the top-three results to the master. Your name and email are not sent. The master can review or change the marks. If unchecked, the master marks your answer manually.</span></label>:<p className="session-notice">Automatic AI marking is not configured. The master will review your answer manually.</p>}
     <button className="button-primary" type="submit" disabled={busy}>{busy?'Submitting answer…':'Submit answer'}</button>
   </form>;
 }

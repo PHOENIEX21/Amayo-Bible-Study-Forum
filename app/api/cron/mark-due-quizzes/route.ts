@@ -1,9 +1,9 @@
 import {NextResponse} from 'next/server';
 import {db} from '@/lib/db';
 import {
-  extractOpenAIOutputText,
-  parseAiLeaderboardSummary,
+  isAiProviderAvailable,
   requestAiMarking,
+  requestAiLeaderboardSummary,
   type AiMarkingInput
 } from '@/lib/ai-marking';
 
@@ -66,7 +66,7 @@ async function claimDueSubmissions(){
         JOIN amayo_quizzes q ON q.id=s.quiz_id
         WHERE q.status IN ('PUBLISHED','CLOSED') AND q.closing_at<=now()
           AND s.ai_consent_at IS NOT NULL AND s.ai_review_attempts<3
-          AND (s.ai_review_status='PENDING'
+          AND (s.ai_review_status IN ('PENDING','FAILED')
             OR (s.ai_review_status='PROCESSING' AND s.ai_review_started_at<now()-interval '10 minutes'))
         ORDER BY s.submitted_at
         FOR UPDATE OF s SKIP LOCKED
@@ -83,7 +83,7 @@ async function claimDueSubmissions(){
   });
 }
 
-async function recordMarkingFailure(submission:ClaimedSubmission,reason:string){
+async function recordMarkingFailure(submission:ClaimedSubmission,reason:string,provider:string|null){
   await db().begin(async tx=>{
     await tx`
       UPDATE amayo_quiz_submissions
@@ -93,12 +93,12 @@ async function recordMarkingFailure(submission:ClaimedSubmission,reason:string){
     await tx`
       INSERT INTO amayo_audit_events(actor_id,action,entity,entity_id,new_data)
       VALUES(NULL,'AI_MARKING_FAILED','quiz_submission',${submission.id}::uuid,
-        ${JSON.stringify({quizId:submission.quiz_id,version:submission.version,provider:'OpenAI',reason:reason.slice(0,500)})}::jsonb)
+        ${JSON.stringify({quizId:submission.quiz_id,version:submission.version,provider,reason:reason.slice(0,500)})}::jsonb)
     `;
   });
 }
 
-async function processSubmission(submission:ClaimedSubmission,apiKey:string,model:string){
+async function processSubmission(submission:ClaimedSubmission){
   const rows=await db()<MarkingInputRow[]>`
     SELECT q.id AS question_id,q.question_text,a.answer_text AS participant_answer,
       q.model_answer AS examiner_answer,q.marking_scheme,q.marking_notes,q.maximum_marks
@@ -109,7 +109,7 @@ async function processSubmission(submission:ClaimedSubmission,apiKey:string,mode
     ORDER BY q.order_index
   `;
   if(!rows.length){
-    await recordMarkingFailure(submission,'No saved answers were available for AI marking.');
+    await recordMarkingFailure(submission,'No saved answers were available for AI marking.',null);
     return 'FAILED' as const;
   }
   const answers:AiMarkingInput[]=rows.map(row=>({
@@ -121,12 +121,13 @@ async function processSubmission(submission:ClaimedSubmission,apiKey:string,mode
     markingNotes:row.marking_notes,
     maximumMarks:Number(row.maximum_marks)
   }));
-  const result=await requestAiMarking(apiKey,model,answers);
+  const result=await requestAiMarking(answers);
   if(!result.ok){
     console.error('Scheduled AI marking failed',submission.id,result.error);
-    await recordMarkingFailure(submission,result.error);
+    await recordMarkingFailure(submission,result.error,result.provider);
     return 'FAILED' as const;
   }
+  const aiModel=`${result.provider} · ${result.model}`;
   await db().begin(async tx=>{
     const [current]=await tx<{reviewed_at:Date|string|null}[]>`
       SELECT reviewed_at FROM amayo_quiz_submissions WHERE id=${submission.id}::uuid FOR UPDATE
@@ -153,13 +154,13 @@ async function processSubmission(submission:ClaimedSubmission,apiKey:string,mode
     await tx`
       UPDATE amayo_quiz_submissions
       SET ai_review_status='COMPLETED',ai_reviewed_at=now(),ai_review_started_at=NULL,
-        ai_review_error=NULL,ai_model=${model}
+        ai_review_error=NULL,ai_model=${aiModel}
       WHERE id=${submission.id}::uuid
     `;
     await tx`
       INSERT INTO amayo_audit_events(actor_id,action,entity,entity_id,new_data)
       VALUES(NULL,'AI_MARKING_COMPLETED','quiz_submission',${submission.id}::uuid,
-        ${JSON.stringify({quizId:submission.quiz_id,version:submission.version,provider:'OpenAI',model,
+        ${JSON.stringify({quizId:submission.quiz_id,version:submission.version,provider:result.provider,model:result.model,
           answerCount:result.suggestions.length})}::jsonb)
     `;
   });
@@ -182,7 +183,7 @@ async function claimSummary(quiz:SummaryQuiz){
   return Boolean(claimed);
 }
 
-async function recordSummaryFailure(quiz:SummaryQuiz,reason:string,model:string){
+async function recordSummaryFailure(quiz:SummaryQuiz,reason:string,model:string|null){
   await db()`
     UPDATE amayo_quiz_ai_summaries
     SET status='FAILED',summary=NULL,model=${model},started_at=NULL,
@@ -191,7 +192,7 @@ async function recordSummaryFailure(quiz:SummaryQuiz,reason:string,model:string)
   `;
 }
 
-async function generateTopThreeSummary(quiz:SummaryQuiz,apiKey:string,model:string){
+async function generateTopThreeSummary(quiz:SummaryQuiz){
   const rows=await db()<SummaryAnswerRow[]>`
     SELECT s.id AS submission_id,s.submitted_at,s.ai_consent_at,
       q.question_text,a.answer_text,q.model_answer,q.marking_scheme,q.marking_notes,
@@ -231,7 +232,7 @@ async function generateTopThreeSummary(quiz:SummaryQuiz,apiKey:string,model:stri
     return {...entry,place:previousPlace,entryLabel:`Entry ${index+1}`};
   });
   if(!topThree.length){
-    await recordSummaryFailure(quiz,'No marked submissions were available for the daily summary.',model);
+    await recordSummaryFailure(quiz,'No marked submissions were available for the daily summary.',null);
     return false;
   }
   const context=topThree.map(entry=>({
@@ -250,90 +251,40 @@ async function generateTopThreeSummary(quiz:SummaryQuiz,apiKey:string,model:stri
       savedAiRationale:answer.ai_rationale
     }))
   }));
-  const response=await fetch('https://api.openai.com/v1/responses',{
-    method:'POST',
-    headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},
-    cache:'no-store',
-    signal:AbortSignal.timeout(25000),
-    body:JSON.stringify({
-      model,
-      store:false,
-      max_output_tokens:3000,
-      input:[
-        {role:'developer',content:'You are the quiz master’s private daily-results analyst. The server has already ranked the entries and supplied each official place and score. Do not change the order or invent marks. Explain why each of the top three earned the supplied place by comparing an available participant answer with the examiner answer, marking scheme, marks and saved rationale. A null participantAnswer means that participant did not consent to AI processing; do not infer or describe that answer. Respect tied places. Return only the requested JSON.'},
-        {role:'user',content:JSON.stringify({quizTitle:quiz.title,rankedTopThree:context})}
-      ],
-      text:{
-        format:{
-          type:'json_schema',
-          name:'daily_top_three_explanation',
-          strict:true,
-          schema:{
-            type:'object',
-            properties:{
-              summary:{type:'string'},
-              explanations:{
-                type:'array',
-                items:{
-                  type:'object',
-                  properties:{
-                    entryLabel:{type:'string'},
-                    place:{type:'integer'},
-                    explanation:{type:'string'}
-                  },
-                  required:['entryLabel','place','explanation'],
-                  additionalProperties:false
-                }
-              }
-            },
-            required:['summary','explanations'],
-            additionalProperties:false
-          }
-        }
-      }
-    })
-  });
-  if(!response.ok){
-    await recordSummaryFailure(quiz,`AI provider returned HTTP ${response.status}.`,model);
+  const explanation=await requestAiLeaderboardSummary(quiz.title,context);
+  if(!explanation.ok){
+    await recordSummaryFailure(quiz,explanation.error,
+      explanation.provider&&explanation.model?`${explanation.provider} · ${explanation.model}`:null);
     return false;
   }
-  let payload:unknown;
-  try{
-    payload=await response.json();
-  }catch{
-    await recordSummaryFailure(quiz,'AI provider returned unreadable JSON.',model);
-    return false;
-  }
-  const output=extractOpenAIOutputText(payload);
-  const expected=topThree.map(entry=>({entryLabel:entry.entryLabel,place:entry.place}));
-  const explanation=output?parseAiLeaderboardSummary(output,expected):null;
-  if(!explanation){
-    await recordSummaryFailure(quiz,'AI provider returned invalid top-three explanations.',model);
-    return false;
-  }
+  const aiModel=`${explanation.provider} · ${explanation.model}`;
   const summary={
-    summary:explanation.summary,
-    topThree:explanation.explanations.map(item=>({
+    summary:explanation.summary.summary,
+    topThree:explanation.summary.explanations.map(item=>({
       submissionId:topThree.find(entry=>entry.entryLabel===item.entryLabel)!.submissionId,
       entryLabel:item.entryLabel,
       place:item.place,
       explanation:item.explanation
     }))
   };
-  await db().begin(async tx=>{
-    await tx`
+  const saved=await db().begin(async tx=>{
+    const [updated]=await tx<{quiz_id:string}[]>`
       UPDATE amayo_quiz_ai_summaries
-      SET status='COMPLETED',summary=${JSON.stringify(summary)}::jsonb,model=${model},
+      SET status='COMPLETED',summary=${JSON.stringify(summary)}::jsonb,model=${aiModel},
         started_at=NULL,error=NULL,updated_at=now()
       WHERE quiz_id=${quiz.id}::uuid AND version=${quiz.version} AND status='PROCESSING'
+      RETURNING quiz_id
     `;
+    if(!updated)return false;
     await tx`
       INSERT INTO amayo_audit_events(actor_id,action,entity,entity_id,new_data)
       VALUES(NULL,'AI_DAILY_TOP_THREE_READY','quiz',${quiz.id}::uuid,
-        ${JSON.stringify({version:quiz.version,model,topThreeCount:summary.topThree.length})}::jsonb)
+        ${JSON.stringify({version:quiz.version,provider:explanation.provider,model:explanation.model,
+          topThreeCount:summary.topThree.length})}::jsonb)
     `;
+    return true;
   });
-  return true;
+  return saved;
 }
 
 export async function GET(request:Request){
@@ -341,9 +292,7 @@ export async function GET(request:Request){
     const status=process.env.CRON_SECRET?.trim()?401:503;
     return NextResponse.json({error:status===401?'Unauthorized schedule request.':'CRON_SECRET is not configured.'},{status});
   }
-  const apiKey=process.env.OPENAI_API_KEY?.trim();
-  if(!apiKey)return NextResponse.json({error:'OPENAI_API_KEY is not configured.'},{status:503});
-  const model=process.env.OPENAI_MODEL?.trim()||'gpt-4.1-mini';
+  if(!isAiProviderAvailable())return NextResponse.json({error:'Production AI is disabled. Configure paid Gemini for an adults-only Forum before enabling OpenAI fallback.'},{status:503});
 
   await db()`
     UPDATE amayo_quiz_ai_summaries
@@ -351,7 +300,7 @@ export async function GET(request:Request){
     WHERE status='PROCESSING' AND attempts>=3 AND started_at<now()-interval '10 minutes'
   `;
   const claimed=await claimDueSubmissions();
-  const markingResults=await Promise.all(claimed.map(submission=>processSubmission(submission,apiKey,model)));
+  const markingResults=await Promise.all(claimed.map(processSubmission));
   const readyQuizzes=await db()<SummaryQuiz[]>`
     SELECT q.id,q.current_version AS version,q.title
     FROM amayo_quizzes q
@@ -375,10 +324,10 @@ export async function GET(request:Request){
   for(const quiz of readyQuizzes){
     if(!(await claimSummary(quiz)))continue;
     try{
-      if(await generateTopThreeSummary(quiz,apiKey,model))summariesCreated+=1;
+      if(await generateTopThreeSummary(quiz))summariesCreated+=1;
     }catch(error){
       console.error('Scheduled daily top-three summary failed',quiz.id,error);
-      await recordSummaryFailure(quiz,'Could not save the AI top-three explanation.',model);
+      await recordSummaryFailure(quiz,'Could not save the AI top-three explanation.',null);
     }
   }
   return NextResponse.json({
