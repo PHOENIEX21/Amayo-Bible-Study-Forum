@@ -49,7 +49,7 @@ export async function POST(request:Request,{params}:RouteContext){
       WHERE s.id=${id}::uuid
     `;
     if(!context)return NextResponse.json({error:'Submission question not found.'},{status:404});
-    const model=process.env.OPENAI_MODEL?.trim()||'gpt-6.2-sol';
+    const model=process.env.OPENAI_MODEL?.trim()||'gpt-4.1-mini';
     await db()`
       INSERT INTO amayo_audit_events(actor_id,action,entity,entity_id,new_data)
       VALUES(${session.userId},'AI_MARKING_REQUESTED','quiz_submission',${id}::uuid,

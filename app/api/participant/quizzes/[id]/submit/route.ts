@@ -16,18 +16,23 @@ export async function POST(request:Request,{params}:RouteContext){
   if(!canSubmitQuiz(session.role))return NextResponse.json({error:'Member access is required.'},{status:403});
   const {id}=await params;
   if(!z.string().uuid().safeParse(id).success)return NextResponse.json({error:'Quiz not found.'},{status:404});
+  const apiKey=process.env.OPENAI_API_KEY?.trim();
   let body:unknown;
   try{
     body=await request.json();
   }catch{
     return NextResponse.json({error:'Submit valid quiz answers.'},{status:400});
   }
-  const parsed=quizSubmissionSchema.safeParse(body);
+  const requestSchema=quizSubmissionSchema.extend({externalProcessingConfirmed:z.boolean().optional()});
+  const parsed=requestSchema.safeParse(body);
   if(!parsed.success)return NextResponse.json({error:'Answer every question with a response before submitting.'},{status:400});
+  const shouldAutoMark=Boolean(apiKey&&parsed.data.externalProcessingConfirmed);
 
   try{
     const result=await db().begin(async tx=>{
-      const [quiz]=await tx`
+      const [quiz]=await tx<{
+        id:string;current_version:number;status:string;is_open:boolean
+      }[]>`
         SELECT id,current_version,status,
           (opening_at<=now() AND closing_at>now()) AS is_open
         FROM amayo_quizzes WHERE id=${id}::uuid FOR SHARE
@@ -49,8 +54,9 @@ export async function POST(request:Request,{params}:RouteContext){
       if(!questionIds.length)return {kind:'unavailable' as const};
       if(!answersMatchQuestions(questionIds,parsed.data.answers))return {kind:'incomplete' as const};
       const [submission]=await tx`
-        INSERT INTO amayo_quiz_submissions(quiz_id,version,participant_id)
-        VALUES(${id}::uuid,${quiz.current_version},${session.userId})
+        INSERT INTO amayo_quiz_submissions(quiz_id,version,participant_id,ai_review_status,ai_consent_at)
+        VALUES(${id}::uuid,${quiz.current_version},${session.userId},
+          ${shouldAutoMark?'PENDING':'NOT_REQUESTED'},CASE WHEN ${shouldAutoMark} THEN now() ELSE NULL END)
         RETURNING id,submitted_at
       `;
       for(const answer of parsed.data.answers){
@@ -62,7 +68,8 @@ export async function POST(request:Request,{params}:RouteContext){
       await tx`
         INSERT INTO amayo_audit_events(actor_id,action,entity,entity_id,new_data)
         VALUES(${session.userId},'QUIZ_SUBMITTED','quiz_submission',${submission.id},
-          ${JSON.stringify({quizId:id,version:quiz.current_version,answerCount:parsed.data.answers.length})}::jsonb)
+          ${JSON.stringify({quizId:id,version:quiz.current_version,answerCount:parsed.data.answers.length,
+            aiMarkingRequested:shouldAutoMark})}::jsonb)
       `;
       return {kind:'submitted' as const,submittedAt:submission.submitted_at};
     });
@@ -71,7 +78,8 @@ export async function POST(request:Request,{params}:RouteContext){
     if(result.kind==='duplicate')return NextResponse.json({error:'You have already submitted this quiz.'},{status:409});
     if(result.kind==='closed')return NextResponse.json({error:'This quiz is not currently accepting submissions.'},{status:409});
     if(result.kind==='incomplete')return NextResponse.json({error:'Provide one answer for every question.'},{status:400});
-    return NextResponse.json({ok:true,submittedAt:result.submittedAt},{status:201});
+    const aiReviewStatus=shouldAutoMark?'PENDING':'NOT_REQUESTED';
+    return NextResponse.json({ok:true,submittedAt:result.submittedAt,aiReviewStatus},{status:201});
   }catch(error){
     if(isUniqueViolation(error))return NextResponse.json({error:'You have already submitted this quiz.'},{status:409});
     console.error('Participant quiz submission failed',error);

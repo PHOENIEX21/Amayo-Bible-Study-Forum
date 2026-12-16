@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {quizSchema} from '../lib/quiz.ts';
 import {parsePastedQuestionList} from '../lib/quiz-question-import.ts';
-import {answersMatchQuestions,canSubmitQuiz,quizSubmissionSchema} from '../lib/participation.ts';
-import {extractGeminiOutputText,extractOpenAIOutputText,parseAiMarkingSuggestion} from '../lib/ai-marking.ts';
+import {answersMatchQuestions,canSubmitQuiz,formatPublicName,quizSubmissionSchema} from '../lib/participation.ts';
+import {extractGeminiOutputText,extractOpenAIOutputText,parseAiLeaderboardSummary,parseAiMarkingSuggestion} from '../lib/ai-marking.ts';
 import {announcementSchema,announcementStatusSchema} from '../lib/announcements.ts';
 import {discussionModerationSchema,discussionReplySchema,discussionTopicSchema} from '../lib/discussion.ts';
 import {passwordChangeSchema,passwordSchema} from '../lib/password.ts';
@@ -28,6 +28,7 @@ assert.equal(quizSchema.safeParse({...base,closingAt:'2026-12-16T09:00:00.000Z'}
 assert.equal(quizSchema.safeParse({...base,resultReleaseAt:'2026-12-17T08:00:00.000Z'}).success,false);
 assert.equal(quizSchema.safeParse({...base,questions:[{...question,maximumMarks:0}]}).success,false);
 assert.equal(quizSchema.safeParse({...base,timezone:'Not/A_Timezone'}).success,false);
+assert.equal(quizSchema.safeParse({...base,quizType:'DAILY',questions:[{...question,questionText:''}]}).success,true);
 assert.deepEqual(parsePastedQuestionList(Array.from({length:10},(_,index)=>`${index+1}. Question ${index+1}?`).join('\n')),{questions:Array.from({length:10},(_,index)=>`Question ${index+1}?`)});
 assert.deepEqual(parsePastedQuestionList('1) Name one book.\nfrom the Old Testament.\n2) Name one Gospel.'),{questions:['Name one book. from the Old Testament.','Name one Gospel.']});
 assert.deepEqual(parsePastedQuestionList('Name one book.\nName one Gospel.'),{questions:['Name one book.','Name one Gospel.']});
@@ -37,6 +38,8 @@ assert.deepEqual(parsePastedQuestionList(Array.from({length:11},(_,index)=>`${in
 const questionIds=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
 const answers=questionIds.map((questionId,index)=>({questionId,answerText:`Answer ${index+1}`}));
 assert.equal(quizSubmissionSchema.safeParse({answers}).success,true);
+assert.equal(quizSubmissionSchema.safeParse({answers:[{...answers[0],answerText:'x'.repeat(100000)}]}).success,true);
+assert.equal(quizSubmissionSchema.safeParse({answers:[{...answers[0],answerText:'x'.repeat(100001)}]}).success,false);
 assert.equal(quizSubmissionSchema.safeParse({answers:[...answers,{...answers[0]}]}).success,false);
 assert.equal(quizSubmissionSchema.safeParse({answers:[{...answers[0],answerText:'   '},answers[1]]}).success,false);
 assert.equal(canSubmitQuiz('PARTICIPANT'),true);
@@ -59,6 +62,18 @@ assert.equal(extractGeminiOutputText({candidates:[{content:{parts:[{text:aiSugge
 assert.equal(parseAiMarkingSuggestion(aiSuggestion,1)?.suggestedMarks,1);
 assert.equal(parseAiMarkingSuggestion(aiSuggestion,0.5),null);
 assert.equal(parseAiMarkingSuggestion('not json',1),null);
+const expectedTopThree=[{entryLabel:'Entry 1',place:1},{entryLabel:'Entry 2',place:2},{entryLabel:'Entry 3',place:3}];
+const topThreeJson=JSON.stringify({
+  summary:'The first entry earned the highest score.',
+  explanations:expectedTopThree.map(entry=>({...entry,explanation:`${entry.entryLabel} earned ${entry.place}${entry.place===1?'st':entry.place===2?'nd':'rd'} place.`}))
+});
+assert.equal(parseAiLeaderboardSummary(topThreeJson,expectedTopThree)?.explanations.length,3);
+assert.equal(parseAiLeaderboardSummary(topThreeJson,[...expectedTopThree,{entryLabel:'Entry 4',place:4}]),null);
+assert.equal(parseAiLeaderboardSummary(topThreeJson.replace('"place":2','"place":1'),expectedTopThree),null);
+const tiedTopThree=topThreeJson.replace('"place":2','"place":1');
+assert.equal(parseAiLeaderboardSummary(tiedTopThree,[{entryLabel:'Entry 1',place:1},{entryLabel:'Entry 2',place:1},{entryLabel:'Entry 3',place:3}])?.explanations.length,3);
+assert.equal(formatPublicName('Amayo Chinedu Paul'),'Amayo P.');
+assert.equal(formatPublicName('Single'),'Single');
 assert.equal(discussionTopicSchema.safeParse({title:'Weekly study',body:'What did you learn?'}).success,true);
 assert.equal(discussionTopicSchema.safeParse({title:'  ',body:'Question'}).success,false);
 assert.equal(discussionTopicSchema.safeParse({title:'Study topic',body:'x'.repeat(5001)}).success,false);

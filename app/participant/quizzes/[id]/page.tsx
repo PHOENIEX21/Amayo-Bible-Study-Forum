@@ -25,7 +25,7 @@ export default async function ParticipantQuizPage({params}:RouteContext){
   const {id}=await params;
   if(!z.string().uuid().safeParse(id).success)notFound();
   const [quiz]=await db()`
-    SELECT id,title,instructions,timezone,opening_at,closing_at,
+    SELECT id,title,quiz_type,instructions,timezone,opening_at,closing_at,
       (opening_at<=now() AND closing_at>now()) AS is_open,
       (opening_at>now()) AS is_upcoming
     FROM amayo_quizzes
@@ -52,6 +52,6 @@ export default async function ParticipantQuizPage({params}:RouteContext){
   return <main className="shell page">
     <header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz participation</span><h1>{quiz.title}</h1><p>Closes {forumDateTime(quiz.closing_at,quiz.timezone)} ({quiz.timezone}).</p></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header>
     {quiz.instructions&&<section className="panel"><h2>Instructions</h2><p>{quiz.instructions}</p></section>}
-    <QuizSubmissionForm quizId={quiz.id} questions={questions.map(question=>({id:question.id,orderIndex:question.order_index,questionText:question.question_text,maximumMarks:Number(question.maximum_marks)}))}/>
+    <QuizSubmissionForm quizId={quiz.id} quizType={quiz.quiz_type} aiMarkingAvailable={Boolean(process.env.OPENAI_API_KEY?.trim())} questions={questions.map(question=>({id:question.id,orderIndex:question.order_index,questionText:question.question_text,maximumMarks:Number(question.maximum_marks)}))}/>
   </main>;
 }

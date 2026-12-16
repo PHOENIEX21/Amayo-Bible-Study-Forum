@@ -13,9 +13,12 @@ export type ReviewQuestion={
   maximumMarks:number;
   marksAwarded:number|null;
   feedback:string|null;
+  aiSuggestedMarks:number|null;
+  aiFeedback:string|null;
+  aiRationale:string|null;
 };
 
-export default function SubmissionReviewForm({submissionId,questions,reviewedAt,aiMarkingAvailable}:{submissionId:string;questions:ReviewQuestion[];reviewedAt:string|null;aiMarkingAvailable:boolean}){
+export default function SubmissionReviewForm({submissionId,questions,reviewedAt,aiReviewStatus,aiModel,aiMarkingAvailable}:{submissionId:string;questions:ReviewQuestion[];reviewedAt:string|null;aiReviewStatus:string;aiModel:string|null;aiMarkingAvailable:boolean}){
   const router=useRouter();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -80,6 +83,9 @@ export default function SubmissionReviewForm({submissionId,questions,reviewedAt,
 
   return <form className="quiz-editor" onSubmit={submit}>
     {reviewedAt&&<p className="session-notice">This submission already has a completed review. Saving again records a revised review in the audit history.</p>}
+    {aiReviewStatus==='COMPLETED'&&<p className="session-notice">AI marked this submission{aiModel?` with ${aiModel}`:''}. The AI marks and rationale are saved and can be used for released standings; you may enter master marks below to override them.</p>}
+    {aiReviewStatus==='FAILED'&&<p className="form-error">Automatic AI marking failed. Review every answer manually before the results can be released.</p>}
+    {aiReviewStatus==='PENDING'&&<p className="session-notice">AI marking is pending. You can review this submission manually if needed.</p>}
     {error&&<p className="form-error" role="alert">{error}</p>}
     {message&&<p className="session-notice" role="status">{message}</p>}
     {suggestionError&&<p className="form-error" role="alert">{suggestionError}</p>}
@@ -89,6 +95,7 @@ export default function SubmissionReviewForm({submissionId,questions,reviewedAt,
       <p><b>Participant’s answer</b></p>
       <p className="preview-question-text">{question.answerText}</p>
       <details><summary>Model answer / marking reference</summary><p>{question.modelAnswer}</p>{question.markingNotes&&<p><b>Notes:</b> {question.markingNotes}</p>}</details>
+      {question.aiSuggestedMarks!==null&&<div className="session-notice"><b>Saved AI mark: {question.aiSuggestedMarks} / {question.maximumMarks}</b>{question.aiRationale&&<p><b>AI rationale:</b> {question.aiRationale}</p>}{question.aiFeedback&&<p><b>AI feedback:</b> {question.aiFeedback}</p>}</div>}
       {aiMarkingAvailable&&<button className="button-outline" type="button" disabled={Boolean(suggestionBusy)} onClick={()=>requestSuggestion(question.questionId)}>{suggestionBusy===question.questionId?'Requesting suggestion…':'Get optional AI suggestion'}</button>}
       {suggestions[question.questionId]&&<div className="session-notice" role="status"><b>AI suggestion only — not saved or final:</b><p>Suggested marks: {suggestions[question.questionId].suggestedMarks} / {question.maximumMarks}</p><p>Rationale: {suggestions[question.questionId].rationale}</p><p>Suggested feedback: {suggestions[question.questionId].feedback}</p><p>Review the answer yourself and enter the final marks and feedback below.</p></div>}
       <label htmlFor={`marks-${question.questionId}`}>Marks awarded (0–{question.maximumMarks})

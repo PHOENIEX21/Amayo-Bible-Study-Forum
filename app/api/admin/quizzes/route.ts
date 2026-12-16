@@ -1,17 +1,12 @@
 import {NextResponse} from 'next/server';
 import {ZodError} from 'zod';
-import {getSession} from '@/lib/auth';
+import {getAdminApiSession} from '@/lib/api-access';
 import {db} from '@/lib/db';
 import {quizSchema} from '@/lib/quiz';
 
-async function isAdmin(){
-  const session=await getSession();
-  return session?.role==='ADMIN'?session:null;
-}
-
 export async function GET(){
-  const session=await isAdmin();
-  if(!session)return NextResponse.json({error:'Forbidden'},{status:403});
+  const {session,response}=await getAdminApiSession();
+  if(response)return response;
   const quizzes=await db()`
     SELECT q.*,
       (SELECT count(*)::int FROM amayo_quiz_questions x
@@ -22,8 +17,8 @@ export async function GET(){
 }
 
 export async function POST(request:Request){
-  const session=await isAdmin();
-  if(!session)return NextResponse.json({error:'Forbidden'},{status:403});
+  const {session,response}=await getAdminApiSession();
+  if(response)return response;
   try{
     const data=quizSchema.parse(await request.json());
     const result=await db().begin(async tx=>{
@@ -51,7 +46,7 @@ export async function POST(request:Request){
     });
     return NextResponse.json({id:result.id},{status:201});
   }catch(error){
-    if(error instanceof ZodError)return NextResponse.json({error:'Check the quiz details. Include 1 to 10 complete questions and valid dates.'},{status:400});
+    if(error instanceof ZodError)return NextResponse.json({error:'Check the quiz details. Daily quizzes need one examiner answer; other quizzes need 1 to 10 complete questions and valid dates.'},{status:400});
     console.error('Quiz draft creation failed',error);
     return NextResponse.json({error:'Could not create quiz draft.'},{status:500});
   }

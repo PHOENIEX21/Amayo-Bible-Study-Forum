@@ -1,18 +1,14 @@
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
-import {getSession} from '@/lib/auth';
+import {getAdminApiSession} from '@/lib/api-access';
 import {db} from '@/lib/db';
 import {quizSchema} from '@/lib/quiz';
 
 type RouteContext={params:Promise<{id:string}>};
 
-async function adminSession(){
-  const session=await getSession();
-  return session?.role==='ADMIN'?session:null;
-}
-
 export async function GET(_request:Request,{params}:RouteContext){
-  if(!(await adminSession()))return NextResponse.json({error:'Forbidden'},{status:403});
+  const {response}=await getAdminApiSession();
+  if(response)return response;
   const {id}=await params;
   const [quiz]=await db()`SELECT * FROM amayo_quizzes WHERE id=${id}::uuid`;
   if(!quiz)return NextResponse.json({error:'Quiz not found'},{status:404});
@@ -21,8 +17,8 @@ export async function GET(_request:Request,{params}:RouteContext){
 }
 
 export async function PATCH(request:Request,{params}:RouteContext){
-  const session=await adminSession();
-  if(!session)return NextResponse.json({error:'Forbidden'},{status:403});
+  const {session,response}=await getAdminApiSession();
+  if(response)return response;
   try{
     const {id}=await params;
     const data=quizSchema.parse(await request.json());
@@ -60,7 +56,7 @@ export async function PATCH(request:Request,{params}:RouteContext){
     if(result.kind==='locked')return NextResponse.json({error:'Only drafts can be edited. Published quiz versions are locked.'},{status:409});
     return NextResponse.json({ok:true,version:result.version});
   }catch(error){
-    if(error instanceof z.ZodError)return NextResponse.json({error:'Check the quiz details. Include 1 to 10 complete questions and valid dates.'},{status:400});
+    if(error instanceof z.ZodError)return NextResponse.json({error:'Check the quiz details. Daily quizzes need one examiner answer; other quizzes need 1 to 10 complete questions and valid dates.'},{status:400});
     console.error('Quiz draft edit failed',error);
     return NextResponse.json({error:'Could not update quiz draft.'},{status:500});
   }
@@ -72,8 +68,8 @@ const actionSchema=z.object({
 });
 
 export async function POST(request:Request,{params}:RouteContext){
-  const session=await adminSession();
-  if(!session)return NextResponse.json({error:'Forbidden'},{status:403});
+  const {session,response}=await getAdminApiSession();
+  if(response)return response;
   try{
     const {id}=await params;
     const {action,reason}=actionSchema.parse(await request.json());

@@ -3,6 +3,7 @@ import {notFound,redirect} from 'next/navigation';
 import {z} from 'zod';
 import {getSession} from '@/lib/auth';
 import {db} from '@/lib/db';
+import {formatPublicName} from '@/lib/participation';
 
 export const dynamic='force-dynamic';
 
@@ -14,6 +15,7 @@ type ResultRow={
   timezone:string;
   submitted_at:Date|string;
   reviewed_at:Date|string|null;
+  ai_review_status:string;
   release_at:Date|string;
   is_available:boolean;
 };
@@ -49,16 +51,18 @@ export default async function ParticipantResultPage({params}:RouteContext){
   const {submissionId}=await params;
   if(!z.string().uuid().safeParse(submissionId).success)notFound();
   const [result]=await db()<ResultRow[]>`
-    SELECT s.id,s.quiz_id,q.title,q.timezone,s.submitted_at,s.reviewed_at,
+    SELECT s.id,s.quiz_id,q.title,q.timezone,s.submitted_at,s.reviewed_at,s.ai_review_status,
       COALESCE(q.result_release_at,q.closing_at) AS release_at,
-      (s.reviewed_at IS NOT NULL AND COALESCE(q.result_release_at,q.closing_at)<=now()) AS is_available
+      ((s.reviewed_at IS NOT NULL OR s.ai_review_status='COMPLETED')
+        AND COALESCE(q.result_release_at,q.closing_at)<=now()) AS is_available
     FROM amayo_quiz_submissions s
     JOIN amayo_quizzes q ON q.id=s.quiz_id
     WHERE s.id=${submissionId}::uuid AND s.participant_id=${session.userId}
   `;
   if(!result)notFound();
   if(!result.is_available){
-    return <main className="shell page"><header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz results</span><h1>{result.title}</h1></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header><section className="empty-state"><h2>{result.reviewed_at?'Results are not released yet':'Your submission is awaiting review'}</h2><p>{result.reviewed_at?`Results are scheduled for ${forumDateTime(result.release_at,result.timezone)} (${result.timezone}).`:'Your answers have been received. Results will appear here after human review and the scheduled release time.'}</p></section></main>;
+    const marked=Boolean(result.reviewed_at||result.ai_review_status==='COMPLETED');
+    return <main className="shell page"><header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz results</span><h1>{result.title}</h1></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header><section className="empty-state"><h2>{marked?'Results are not released yet':'Your submission is awaiting review'}</h2><p>{marked?`Results are scheduled for ${forumDateTime(result.release_at,result.timezone)} (${result.timezone}).`:'Your answer has been received. Results will appear here after AI or master review and the scheduled release time.'}</p></section></main>;
   }
   const answers=await db()<AnswerResult[]>`
     SELECT a.question_id,a.answer_text,a.feedback,a.marks_awarded,
@@ -73,7 +77,7 @@ export default async function ParticipantResultPage({params}:RouteContext){
   const maximumMarks=answers.reduce((total,answer)=>total+Number(answer.maximum_marks),0);
   const [reviewProgress]=await db()<ReviewProgress[]>`
     SELECT COUNT(*)::int AS submission_count,
-      COUNT(*) FILTER(WHERE reviewed_at IS NOT NULL)::int AS reviewed_count
+      COUNT(*) FILTER(WHERE reviewed_at IS NOT NULL OR ai_review_status='COMPLETED')::int AS reviewed_count
     FROM amayo_quiz_submissions WHERE quiz_id=${result.quiz_id}::uuid
   `;
   const finalStandingsReady=reviewProgress.submission_count>0&&reviewProgress.reviewed_count===reviewProgress.submission_count;
@@ -88,7 +92,8 @@ export default async function ParticipantResultPage({params}:RouteContext){
       JOIN amayo_quiz_questions x
         ON x.quiz_id=a.quiz_id AND x.version=a.version AND x.id=a.question_id
       JOIN amayo_quizzes q ON q.id=s.quiz_id
-      WHERE s.quiz_id=${result.quiz_id}::uuid AND s.reviewed_at IS NOT NULL
+      WHERE s.quiz_id=${result.quiz_id}::uuid
+        AND (s.reviewed_at IS NOT NULL OR s.ai_review_status='COMPLETED')
         AND COALESCE(q.result_release_at,q.closing_at)<=now()
       GROUP BY s.id,u.full_name
     ), ranked AS (
@@ -103,14 +108,14 @@ export default async function ParticipantResultPage({params}:RouteContext){
   return <main className="shell page">
     <header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz results</span><h1>{result.title}</h1><p>Submitted {forumDateTime(result.submitted_at,result.timezone)} · Released {forumDateTime(result.release_at,result.timezone)}</p></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header>
     <section className="panel result-summary"><h2>Your score</h2><p><strong>{formatMarks(totalMarks)} / {formatMarks(maximumMarks)}</strong></p>{finalStandingsReady&&currentStanding&&<p className="result-rank">Your final position: #{currentStanding.place} of {standings.length}</p>}</section>
-    {finalStandingsReady?<section className="panel result-leaderboard" aria-labelledby="leaderboard-title">
-      <div className="leaderboard-heading"><div><h2 id="leaderboard-title">Final standings</h2><p>All {standings.length} submissions have been reviewed.</p></div><span className="status published">{winnerCount>1?'JOINT WINNERS':'WINNER CONFIRMED'}</span></div>
+    {finalStandingsReady?    <section className="panel result-leaderboard" aria-labelledby="leaderboard-title">
+      <div className="leaderboard-heading"><div><h2 id="leaderboard-title">Final standings</h2><p>All {standings.length} submissions have been marked and released.</p></div><span className="status published">{winnerCount>1?'JOINT WINNERS':'WINNER CONFIRMED'}</span></div>
       <ol className="leaderboard-list">{standings.map(standing=><li className={`leaderboard-entry${standing.place===1?' is-winner':''}`} key={standing.submission_id}>
         <span className="leaderboard-place">{standing.place===1?(winnerCount>1?'Joint winner':'Winner'):`#${standing.place}`}</span>
-        <span className="leaderboard-name">{standing.full_name}</span>
+        <span className="leaderboard-name">{formatPublicName(standing.full_name)}</span>
         <strong>{formatMarks(Number(standing.total_marks))} / {formatMarks(Number(standing.maximum_marks))}</strong>
       </li>)}</ol>
-    </section>:<section className="empty-state"><h2>Final standings are being prepared</h2><p>{reviewProgress.submission_count-reviewProgress.reviewed_count} submission{reviewProgress.submission_count-reviewProgress.reviewed_count===1?' is':'s are'} still awaiting review. Your score is ready, but the winner will be confirmed after every submission is reviewed and results are released.</p></section>}
+    </section>:<section className="empty-state"><h2>Final standings are being prepared</h2><p>{reviewProgress.submission_count-reviewProgress.reviewed_count} submission{reviewProgress.submission_count-reviewProgress.reviewed_count===1?' is':'s are'} still awaiting marking. Your score is ready, but the winner will be confirmed after every submission is marked and results are released.</p></section>}
     <section className="quiz-editor" aria-label="Reviewed answers">{answers.map(answer=><article className="question-fieldset" key={answer.question_id}>
       <span className="eyebrow" style={{color:'#946e28'}}>Question {answer.order_index}</span><h2>{answer.question_text}</h2>
       <p><b>Your answer</b></p><p className="preview-question-text">{answer.answer_text}</p>

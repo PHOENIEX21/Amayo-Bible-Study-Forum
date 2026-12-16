@@ -15,6 +15,8 @@ type SubmissionRow={
   email:string;
   submitted_at:Date|string;
   reviewed_at:Date|string|null;
+  ai_review_status:string;
+  ai_model:string|null;
   result_release_at:Date|string|null;
   closing_at:Date|string;
   timezone:string;
@@ -29,6 +31,9 @@ type ReviewQuestionRow={
   maximum_marks:string|number;
   marks_awarded:string|number|null;
   feedback:string|null;
+  ai_suggested_marks:string|number|null;
+  ai_feedback:string|null;
+  ai_rationale:string|null;
 };
 
 function forumDateTime(value:Date|string,timeZone:string){
@@ -40,7 +45,7 @@ export default async function SubmissionReviewPage({params}:RouteContext){
   const {id}=await params;
   if(!z.string().uuid().safeParse(id).success)notFound();
   const [submission]=await db()<SubmissionRow[]>`
-    SELECT s.id,q.title,u.full_name,u.email,s.submitted_at,s.reviewed_at,
+    SELECT s.id,q.title,u.full_name,u.email,s.submitted_at,s.reviewed_at,s.ai_review_status,s.ai_model,
       q.result_release_at,q.closing_at,q.timezone
     FROM amayo_quiz_submissions s
     JOIN amayo_quizzes q ON q.id=s.quiz_id
@@ -49,7 +54,7 @@ export default async function SubmissionReviewPage({params}:RouteContext){
   `;
   if(!submission)notFound();
   const answers=await db()<ReviewQuestionRow[]>`
-    SELECT a.question_id,a.answer_text,a.marks_awarded,a.feedback,
+    SELECT a.question_id,a.answer_text,a.marks_awarded,a.feedback,a.ai_suggested_marks,a.ai_feedback,a.ai_rationale,
       q.order_index,q.question_text,q.model_answer,q.marking_notes,q.maximum_marks
     FROM amayo_quiz_answers a
     JOIN amayo_quiz_questions q
@@ -67,11 +72,14 @@ export default async function SubmissionReviewPage({params}:RouteContext){
     markingNotes:answer.marking_notes,
     maximumMarks:Number(answer.maximum_marks),
     marksAwarded:answer.marks_awarded===null?null:Number(answer.marks_awarded),
-    feedback:answer.feedback
+    feedback:answer.feedback,
+    aiSuggestedMarks:answer.ai_suggested_marks===null?null:Number(answer.ai_suggested_marks),
+    aiFeedback:answer.ai_feedback,
+    aiRationale:answer.ai_rationale
   }));
   return <main className="shell page">
     <header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Human review</span><h1>{submission.title}</h1><p>{submission.full_name} · {submission.email} · Submitted {forumDateTime(submission.submitted_at,submission.timezone)}</p></div><Link className="button-outline" href="/admin/submissions">Back to submissions</Link></header>
     <section className="panel"><h2>Review details</h2><p>{submission.reviewed_at?`Last reviewed ${forumDateTime(submission.reviewed_at,submission.timezone)}.`:'This submission has not been reviewed yet.'} Participant results are scheduled for {forumDateTime(resultReleaseAt,submission.timezone)} ({submission.timezone}).</p></section>
-    <SubmissionReviewForm submissionId={submission.id} questions={questions} reviewedAt={submission.reviewed_at?new Date(submission.reviewed_at).toISOString():null} aiMarkingAvailable={Boolean(process.env.OPENAI_API_KEY?.trim())}/>
+    <SubmissionReviewForm submissionId={submission.id} questions={questions} reviewedAt={submission.reviewed_at?new Date(submission.reviewed_at).toISOString():null} aiReviewStatus={submission.ai_review_status} aiModel={submission.ai_model} aiMarkingAvailable={Boolean(process.env.OPENAI_API_KEY?.trim())}/>
   </main>;
 }

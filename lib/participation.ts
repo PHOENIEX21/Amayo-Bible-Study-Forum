@@ -2,7 +2,7 @@ import {z} from 'zod';
 
 const answerSchema=z.object({
   questionId:z.string().uuid(),
-  answerText:z.string().trim().min(1).max(20000)
+  answerText:z.string().trim().min(1).max(100000)
 });
 
 export const quizSubmissionSchema=z.object({
@@ -28,4 +28,11 @@ export function answersMatchQuestions(questionIds:string[],answers:QuizAnswerInp
   return questionIds.length===submittedIds.size
     && submittedIds.size===answers.length
     && questionIds.every(id=>submittedIds.has(id));
+}
+
+export function formatPublicName(fullName:string){
+  const parts=fullName.trim().split(/\s+/).filter(Boolean);
+  if(!parts.length)return 'Participant';
+  const lastInitial=parts.length>1?` ${parts[parts.length-1][0].toLocaleUpperCase()}.`:'';
+  return `${parts[0]}${lastInitial}`;
 }

@@ -5,10 +5,12 @@ import {useState} from 'react';
 
 type QuizQuestion={id:string;orderIndex:number;questionText:string;maximumMarks:number};
 
-export default function QuizSubmissionForm({quizId,questions}:{quizId:string;questions:QuizQuestion[]}){
+export default function QuizSubmissionForm({quizId,quizType,questions,aiMarkingAvailable}:{quizId:string;quizType:string;questions:QuizQuestion[];aiMarkingAvailable:boolean}){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [submitted,setSubmitted]=useState(false);
+  const [aiConsent,setAiConsent]=useState(false);
+  const [submissionMessage,setSubmissionMessage]=useState('');
 
   async function submit(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault();
@@ -20,13 +22,20 @@ export default function QuizSubmissionForm({quizId,questions}:{quizId:string;que
       const response=await fetch(`/api/participant/quizzes/${quizId}/submit`,{
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({answers})
+        body:JSON.stringify({answers,externalProcessingConfirmed:aiConsent})
       });
       const result=await response.json();
       if(!response.ok){
         setError(result.error||'Could not submit your answers.');
         return;
       }
+      setSubmissionMessage(result.aiReviewStatus==='COMPLETED'
+        ?'Your answer was submitted and AI-marked. The master can review or adjust the marks.'
+        :result.aiReviewStatus==='FAILED'
+          ?'Your answer was saved, but AI marking could not finish. The master can review it manually.'
+          :aiConsent
+            ?'Your answer was saved. AI marking will start automatically after the quiz closes; the master can review or adjust the marks.'
+            :'Your answer was saved. The master will review it manually.');
       setSubmitted(true);
     }catch{
       setError('Could not reach the Forum. Check your connection and try again.');
@@ -35,18 +44,19 @@ export default function QuizSubmissionForm({quizId,questions}:{quizId:string;que
     }
   }
 
-  if(submitted)return <section className="empty-state" role="status"><h2>Submission received</h2><p>Your answers have been saved. You can only submit once for this quiz. Results will be available after review and the scheduled release time.</p><Link className="button-primary" href="/participant">Back to quizzes</Link></section>;
+  if(submitted)return <section className="empty-state" role="status"><h2>Submission received</h2><p>{submissionMessage} You can submit only once for this quiz. Results will appear after the scheduled release time.</p><Link className="button-primary" href="/participant">Back to quizzes</Link></section>;
 
   return <form className="quiz-editor" onSubmit={submit}>
     {error&&<p className="form-error" role="alert">{error}</p>}
     {questions.map(question=><fieldset className="question-fieldset" key={question.id}>
       <legend>Question {question.orderIndex} · {question.maximumMarks} marks</legend>
-      <p className="preview-question-text">{question.questionText}</p>
-      <label htmlFor={`answer-${question.id}`}>Your answer
-        <textarea id={`answer-${question.id}`} name={`answer-${question.id}`} required maxLength={20000} rows={6}/>
+      {question.questionText?<p className="preview-question-text">{question.questionText}</p>:<p className="session-notice">The daily question is shared outside the Forum. Use that question and submit your complete answer here.</p>}
+      <label htmlFor={`answer-${question.id}`}>{quizType==='DAILY'?'Your complete answer':'Your answer'}
+        <textarea id={`answer-${question.id}`} name={`answer-${question.id}`} required maxLength={100000} rows={quizType==='DAILY'?12:8} placeholder="Write your full answer here. Long answers are supported."/>
       </label>
     </fieldset>)}
-    <p className="session-notice">Answer every question on this page, then submit all your answers together once. Answers cannot be changed after submission.</p>
-    <button className="button-primary" type="submit" disabled={busy}>{busy?'Submitting all answers…':'Submit all answers once'}</button>
+    <p className="session-notice">Write your full answer in the box above and submit it once. Answers cannot be changed after submission.</p>
+    {aiMarkingAvailable?<label className="ai-consent-option"><input type="checkbox" checked={aiConsent} onChange={event=>setAiConsent(event.target.checked)}/><span><strong>Choose automatic AI marking (optional).</strong> If selected, after the quiz closes your answer, the question (if entered), and examiner’s answer/marking guide will be sent to OpenAI for marking and may be used to explain the top-three results to the master. Your name and email are not sent. Vercel checks for marking jobs about every 15 minutes; the master can review or change the marks. If unchecked, the master marks your answer manually.</span></label>:<p className="session-notice">Automatic AI marking is not configured. The master will review your answer manually.</p>}
+    <button className="button-primary" type="submit" disabled={busy}>{busy?'Submitting answer…':'Submit answer'}</button>
   </form>;
 }

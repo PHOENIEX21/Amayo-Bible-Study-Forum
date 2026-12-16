@@ -9,6 +9,7 @@ type SiteNavigationProps={role:Role;signOut:()=>Promise<void>};
 
 const participantLinks=[
   {href:'/participant',label:'My quizzes'},
+  {href:'/participant/leaderboard',label:'Daily leaderboard'},
   {href:'/announcements',label:'Announcements'},
   {href:'/discussions',label:'Discussions'},
   {href:'/profile',label:'Profile'}
@@ -17,6 +18,7 @@ const participantLinks=[
 const adminLinks=[
   {href:'/admin/quizzes',label:'Quiz management'},
   {href:'/participant',label:'Take quizzes'},
+  {href:'/participant/leaderboard',label:'Daily leaderboard'},
   {href:'/admin/submissions',label:'Submission review'},
   {href:'/admin/participants',label:'Participants'},
   {href:'/announcements',label:'Announcements'},
