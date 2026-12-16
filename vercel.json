@@ -1,8 +1,0 @@
-{
-  "crons": [
-    {
-      "path": "/api/cron/mark-due-quizzes",
-      "schedule": "*/15 * * * *"
-    }
-  ]
-}
