@@ -42,6 +42,7 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
   const [workStatus,setWorkStatus]=useState('');
   const [open,setOpen]=useState(false);
   const [maximized,setMaximized]=useState(true);
+  const [externalProcessingConfirmed,setExternalProcessingConfirmed]=useState(false);
   const [menuOpen,setMenuOpen]=useState(false);
   const messagesEnd=useRef<HTMLDivElement>(null);
   const messagesContainer=useRef<HTMLDivElement>(null);
@@ -108,6 +109,10 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
     event.preventDefault();
     const question=message.trim();
     if(!question||busy||reviewBusy)return;
+    if(!externalProcessingConfirmed){
+      setError('Confirm external AI processing before sending this message.');
+      return;
+    }
     if(/\b(mark|score|review)\b/i.test(question)&&/\b(now|all|every|received|submission|submissions)\b/i.test(question)){
       setMessage('');
       await reviewSubmissions(question);
@@ -134,6 +139,7 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
       rememberConversation(result.conversationId,question);
       setMessage('');
       setWorkStatus('');
+      setExternalProcessingConfirmed(false);
     }catch{
       setError('Could not reach the Forum. Try again.');
     }finally{
@@ -143,6 +149,10 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
 
   async function reviewSubmissions(prompt='Mark all received submissions with AI.'){
     if(busy||reviewBusy)return;
+    if(!externalProcessingConfirmed){
+      setError('Confirm external AI processing before starting the AI review.');
+      return;
+    }
     setReviewBusy(true);
     setError('');
     setWorkStatus('Preparing every submitted answer and official answer...');
@@ -205,6 +215,7 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
       if(!saveResponse.ok)throw new Error(saved.error||'Could not save this chat.');
       setConversationId(saved.conversationId);
       rememberConversation(saved.conversationId,prompt);
+      setExternalProcessingConfirmed(false);
       router.refresh();
     }catch{
       setError('Could not reach the Forum. Try again.');
@@ -239,11 +250,14 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
           <button className="ai-chat-scroll-top" type="button" onClick={()=>messagesContainer.current?.scrollTo({top:0,behavior:'smooth'})} aria-label="Scroll to top of conversation">↑</button>
           {error&&<p className="form-error ai-chat-error" role="alert">{error}</p>}
           <div className="ai-chat-composer">
-            <p className="ai-chat-provider-note ai-chat-sr-only">Participant names and answers are sent to {aiProviderDisclosure}; email addresses are excluded.</p>
+            <label className="ai-consent-option ai-chat-consent">
+              <input type="checkbox" checked={externalProcessingConfirmed} onChange={event=>setExternalProcessingConfirmed(event.target.checked)} required/>
+              <span>Send this message and the participant names/answers needed to answer it to {aiProviderDisclosure}. Email addresses are excluded.</span>
+            </label>
             <form className="ai-chat-form" onSubmit={sendMessage}>
               <label className="ai-chat-sr-only" htmlFor={`ai-chat-${quizId}`}>Message the AI</label>
               <textarea id={`ai-chat-${quizId}`} value={message} onChange={event=>setMessage(event.target.value)} maxLength={100000} rows={3} required placeholder="Ask a question, paste an answer, or give a marking instruction..."/>
-              <button className="button-primary ai-chat-send" type="submit" disabled={busy||reviewBusy||!message.trim()} aria-label={busy||reviewBusy?'AI is working':'Send to AI'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M13 6l6 6-6 6"/></svg></button>
+              <button className="button-primary ai-chat-send" type="submit" disabled={busy||reviewBusy||!message.trim()||!externalProcessingConfirmed} aria-label={busy||reviewBusy?'AI is working':'Send to AI'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M13 6l6 6-6 6"/></svg></button>
             </form>
           </div>
         </div>
