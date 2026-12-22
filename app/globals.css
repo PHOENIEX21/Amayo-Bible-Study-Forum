@@ -19,7 +19,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 .eyebrow{display:block;color:var(--forest);text-transform:uppercase;letter-spacing:.15em;font-size:11px;font-weight:900}
 h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:500;letter-spacing:-.035em}
 .hero{display:grid;grid-template-columns:1.03fr .97fr;align-items:center;gap:30px;padding:42px 0 48px;min-height:555px}
-.hero-copy{padding:18px 0 22px}
+.hero-copy{position:relative;z-index:2;padding:18px 0 22px}
 .hero h1{max-width:620px;font-size:clamp(46px,6.1vw,76px);line-height:1.02;margin:18px 0 21px;color:#183866}
 .hero-copy>p{max-width:560px;font-size:18px;line-height:1.75;color:#5a6980;margin:0}
 .hero-copy>.hero-motto{margin-bottom:13px;color:#173d85;font-family:Georgia,"Times New Roman",serif;font-size:21px;font-weight:600;line-height:1.55}
@@ -29,9 +29,9 @@ h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:500;letter-spacing
 .button-secondary:hover,.button-outline:hover{background:#f4f7fd;border-color:#aab8cf}
 .hero-footnote{display:flex;align-items:center;gap:10px;margin-top:28px;color:#596980;font-size:13px;font-weight:700;letter-spacing:.02em}
 .hero-footnote-rule{width:28px;height:2px;background:var(--gold)}
-.founder-portrait{position:relative;isolation:isolate;min-height:510px;margin:0;display:flex;align-items:flex-end;justify-content:center}
+.founder-portrait{position:relative;z-index:1;isolation:isolate;min-height:510px;margin:0;display:flex;align-items:flex-end;justify-content:center}
 .founder-portrait{display:grid;grid-template-rows:minmax(0,1fr) auto;align-items:stretch}
-.founder-image-frame{position:relative;min-height:390px}
+.founder-image-frame{position:relative;width:100%;min-width:0;min-height:390px;overflow:hidden}
 .portrait-backdrop{position:absolute;z-index:-1;right:4%;bottom:22px;width:87%;height:84%;border-radius:47% 47% 10px 10px;background:#f1f5fd;border-bottom:5px solid var(--gold)}
 .founder-image{object-fit:contain;object-position:center bottom}
 .founder-portrait figcaption{position:absolute;right:0;bottom:40px;width:min(265px,55%);padding:16px 18px;background:#fff;border:1px solid var(--line);border-left:3px solid var(--gold);box-shadow:0 10px 26px #173d8512}
