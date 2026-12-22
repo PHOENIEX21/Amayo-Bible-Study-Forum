@@ -15,7 +15,7 @@ export const maxDuration=60;
 
 type RouteContext={params:Promise<{id:string}>};
 type ClaimedSubmission={id:string;quiz_id:string;version:number;title:string};
-type SummaryQuiz={quiz_id:string;version:number;title:string};
+type SummaryQuiz={quiz_id:string;version:number;title:string;quiz_type:string};
 type MarkingInputRow={
   question_id:string;
   question_text:string;
@@ -28,7 +28,6 @@ type MarkingInputRow={
 type SummaryAnswerRow={
   submission_id:string;
   submitted_at:Date|string;
-  ai_consent_at:Date|string|null;
   question_text:string;
   answer_text:string;
   model_answer:string;
@@ -49,9 +48,9 @@ async function claimPendingSubmissions(quizId:string){
       FROM amayo_quiz_submissions s
       JOIN amayo_quizzes q ON q.id=s.quiz_id
       WHERE s.quiz_id=${quizId}::uuid AND q.status IN ('PUBLISHED','CLOSED')
-        AND q.quiz_type='DAILY' AND s.version=q.current_version
-        AND s.ai_consent_at IS NOT NULL AND s.ai_review_attempts<3
-        AND (s.ai_review_status IN ('PENDING','FAILED')
+        AND s.version=q.current_version
+        AND s.ai_review_attempts<3
+        AND (s.ai_review_status IN ('NOT_REQUESTED','PENDING','FAILED')
           OR (s.ai_review_status='PROCESSING' AND s.ai_review_started_at<now()-interval '10 minutes'))
       ORDER BY s.submitted_at
       FOR UPDATE OF s SKIP LOCKED
@@ -118,22 +117,12 @@ async function processSubmission(submission:ClaimedSubmission,actorId:string){
     `;
     if(!current)throw new Error('Claimed submission disappeared before marking was saved.');
     for(const suggestion of result.suggestions){
-      if(current.reviewed_at){
-        await tx`
-          UPDATE amayo_quiz_answers
-          SET ai_suggested_marks=${suggestion.suggestedMarks},ai_feedback=${suggestion.feedback||null},
-            ai_rationale=${suggestion.rationale}
-          WHERE submission_id=${submission.id}::uuid AND question_id=${suggestion.questionId}::uuid
-        `;
-      }else{
-        await tx`
-          UPDATE amayo_quiz_answers
-          SET marks_awarded=${suggestion.suggestedMarks},feedback=${suggestion.feedback||null},
-            ai_suggested_marks=${suggestion.suggestedMarks},ai_feedback=${suggestion.feedback||null},
-            ai_rationale=${suggestion.rationale}
-          WHERE submission_id=${submission.id}::uuid AND question_id=${suggestion.questionId}::uuid
-        `;
-      }
+      await tx`
+        UPDATE amayo_quiz_answers
+        SET ai_suggested_marks=${suggestion.suggestedMarks},ai_feedback=${suggestion.feedback||null},
+          ai_rationale=${suggestion.rationale}
+        WHERE submission_id=${submission.id}::uuid AND question_id=${suggestion.questionId}::uuid
+      `;
     }
     await tx`
       UPDATE amayo_quiz_submissions
@@ -165,7 +154,7 @@ async function generateSummary(quiz:SummaryQuiz,actorId:string){
   if(!claim)return {ok:false as const,error:'A top-three explanation is already being generated.'};
 
   const rows=await db()<SummaryAnswerRow[]>`
-    SELECT s.id AS submission_id,s.submitted_at,s.ai_consent_at,
+    SELECT s.id AS submission_id,s.submitted_at,
       q.question_text,a.answer_text,q.model_answer,q.marking_scheme,q.marking_notes,
       a.marks_awarded,a.ai_rationale,q.maximum_marks
     FROM amayo_quiz_submissions s
@@ -178,7 +167,6 @@ async function generateSummary(quiz:SummaryQuiz,actorId:string){
   const entries=new Map<string,{
     submissionId:string;
     submittedAt:Date|string;
-    hasAiConsent:boolean;
     totalMarks:number;
     maximumMarks:number;
     answers:SummaryAnswerRow[];
@@ -187,7 +175,6 @@ async function generateSummary(quiz:SummaryQuiz,actorId:string){
     const entry=entries.get(row.submission_id)||{
       submissionId:row.submission_id,
       submittedAt:row.submitted_at,
-      hasAiConsent:Boolean(row.ai_consent_at),
       totalMarks:0,
       maximumMarks:0,
       answers:[]
@@ -225,7 +212,7 @@ async function generateSummary(quiz:SummaryQuiz,actorId:string){
     maximumMarks:entry.maximumMarks,
     answers:entry.answers.map(answer=>({
       question:answer.question_text||'Question shared outside the Forum',
-      participantAnswer:entry.hasAiConsent?answer.answer_text:null,
+      participantAnswer:answer.answer_text,
       examinerAnswer:answer.model_answer,
       markingScheme:answer.marking_scheme,
       markingNotes:answer.marking_notes,
@@ -291,7 +278,7 @@ export async function POST(request:Request,{params}:RouteContext){
   if(authResponse)return authResponse;
   const {id}=await params;
   if(!z.string().uuid().safeParse(id).success)return NextResponse.json({error:'Quiz not found.'},{status:404});
-  if(!isAiProviderAvailable())return NextResponse.json({error:'Production Gemini is not enabled. Configure paid Gemini for an adults-only Forum; OpenAI fallback is available only after Gemini is enabled.'},{status:503});
+  if(!isAiProviderAvailable())return NextResponse.json({error:'Production Gemini is not enabled. Configure Gemini and the adults-only production setting; OpenAI fallback is available only after Gemini is enabled.'},{status:503});
   let body:unknown;
   try{
     body=await request.json();
@@ -303,11 +290,11 @@ export async function POST(request:Request,{params}:RouteContext){
   }
   try{
     const [quiz]=await db()<SummaryQuiz[]>`
-      SELECT id AS quiz_id,current_version AS version,title
+      SELECT id AS quiz_id,current_version AS version,title,quiz_type
       FROM amayo_quizzes
-      WHERE id=${id}::uuid AND quiz_type='DAILY' AND status IN ('PUBLISHED','CLOSED')
+      WHERE id=${id}::uuid AND status IN ('PUBLISHED','CLOSED')
     `;
-    if(!quiz)return NextResponse.json({error:'Daily quiz not found or is not available for review.'},{status:404});
+    if(!quiz)return NextResponse.json({error:'Quiz not found or is not available for review.'},{status:404});
 
     const claimed=await claimPendingSubmissions(id);
     const markingResults=await Promise.all(claimed.map(submission=>
@@ -320,11 +307,10 @@ export async function POST(request:Request,{params}:RouteContext){
     }[]>`
       SELECT count(DISTINCT s.id) AS submission_count,
         count(DISTINCT s.id) FILTER(
-          WHERE s.reviewed_at IS NULL AND s.ai_review_status<>'COMPLETED'
+          WHERE s.reviewed_at IS NULL
         ) AS outstanding_count,
         count(DISTINCT s.id) FILTER(
-          WHERE s.ai_consent_at IS NOT NULL
-            AND s.ai_review_status IN ('PENDING','FAILED','PROCESSING')
+          WHERE s.ai_review_status IN ('NOT_REQUESTED','PENDING','FAILED','PROCESSING')
             AND s.ai_review_attempts<3
         ) AS pending_ai_count
       FROM amayo_quiz_submissions s
@@ -332,23 +318,25 @@ export async function POST(request:Request,{params}:RouteContext){
     `;
     const outstanding=Number(progress?.outstanding_count||0);
     let summaryResult:Awaited<ReturnType<typeof generateSummary>>|null=null;
-    if(Number(progress?.submission_count||0)>0&&outstanding===0){
+    if(quiz.quiz_type==='DAILY'&&Number(progress?.submission_count||0)>0&&outstanding===0){
       summaryResult=await generateSummary(quiz,session.userId);
     }
     const completed=markingResults.filter(status=>status==='COMPLETED').length;
     const failed=markingResults.filter(status=>status==='FAILED').length;
     const pendingAi=Number(progress?.pending_ai_count||0);
-    const reply=summaryResult?.ok
-      ?`Reviewed ${completed} submission${completed===1?'':'s'} now. The current top three are ready below.`
+    const reply=quiz.quiz_type!=='DAILY'
+      ?`Generated AI suggestions for ${completed} submission${completed===1?'':'s'} now. ${pendingAi?`${pendingAi} submission${pendingAi===1?' remains':'s remain'} for another run.`:'No submissions remain in the AI queue.'} Final marks still require admin review.`
+      :summaryResult?.ok
+      ?`Generated AI suggestions for ${completed} submission${completed===1?'':'s'} now. The current top three are ready below.`
       :outstanding
-        ?`Reviewed ${completed} submission${completed===1?'':'s'} now. ${outstanding} submission${outstanding===1?' still needs':'s still need'} marking before I can give a complete top-three ranking. Some answers may require the master’s manual review.`
+        ?`Generated AI suggestions for ${completed} submission${completed===1?'':'s'} now. ${outstanding} submission${outstanding===1?' still needs':'s still need'} final admin review before I can give a complete top-three ranking.`
         :summaryResult&&!summaryResult.ok
           ?`The marks are saved, but I could not create the top-three explanation: ${summaryResult.error}`
           :'All submitted answers are already marked. I could not start a new top-three explanation because another review may be in progress.';
 
     await db()`
       INSERT INTO amayo_audit_events(actor_id,action,entity,entity_id,new_data)
-      VALUES(${session.userId},'AI_DAILY_BATCH_REVIEW_REQUESTED','quiz',${id}::uuid,
+      VALUES(${session.userId},'AI_BATCH_REVIEW_REQUESTED','quiz',${id}::uuid,
         ${JSON.stringify({version:quiz.version,claimed:claimed.length,completed,failed,pendingAi,
           summaryCreated:Boolean(summaryResult?.ok),providers:getConfiguredAiProviders().map(provider=>provider.name)})}::jsonb)
     `;

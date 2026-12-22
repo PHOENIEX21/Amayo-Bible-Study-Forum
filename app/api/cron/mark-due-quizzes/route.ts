@@ -24,7 +24,6 @@ type SummaryQuiz={id:string;version:number;title:string};
 type SummaryAnswerRow={
   submission_id:string;
   submitted_at:Date|string;
-  ai_consent_at:Date|string|null;
   question_text:string;
   answer_text:string;
   model_answer:string;
@@ -37,7 +36,6 @@ type SummaryAnswerRow={
 type RankedAnswer={
   submissionId:string;
   submittedAt:Date|string;
-  hasAiConsent:boolean;
   totalMarks:number;
   maximumMarks:number;
   answers:SummaryAnswerRow[];
@@ -65,7 +63,7 @@ async function claimDueSubmissions(){
         FROM amayo_quiz_submissions s
         JOIN amayo_quizzes q ON q.id=s.quiz_id
         WHERE q.status IN ('PUBLISHED','CLOSED') AND q.closing_at<=now()
-          AND s.ai_consent_at IS NOT NULL AND s.ai_review_attempts<3
+          AND s.ai_review_attempts<3
           AND (s.ai_review_status IN ('PENDING','FAILED')
             OR (s.ai_review_status='PROCESSING' AND s.ai_review_started_at<now()-interval '10 minutes'))
         ORDER BY s.submitted_at
@@ -129,27 +127,13 @@ async function processSubmission(submission:ClaimedSubmission){
   }
   const aiModel=`${result.provider} · ${result.model}`;
   await db().begin(async tx=>{
-    const [current]=await tx<{reviewed_at:Date|string|null}[]>`
-      SELECT reviewed_at FROM amayo_quiz_submissions WHERE id=${submission.id}::uuid FOR UPDATE
-    `;
-    if(!current)throw new Error('Claimed submission disappeared before marking was saved.');
     for(const suggestion of result.suggestions){
-      if(current.reviewed_at){
-        await tx`
-          UPDATE amayo_quiz_answers
-          SET ai_suggested_marks=${suggestion.suggestedMarks},ai_feedback=${suggestion.feedback||null},
-            ai_rationale=${suggestion.rationale}
-          WHERE submission_id=${submission.id}::uuid AND question_id=${suggestion.questionId}::uuid
-        `;
-      }else{
-        await tx`
-          UPDATE amayo_quiz_answers
-          SET marks_awarded=${suggestion.suggestedMarks},feedback=${suggestion.feedback||null},
-            ai_suggested_marks=${suggestion.suggestedMarks},ai_feedback=${suggestion.feedback||null},
-            ai_rationale=${suggestion.rationale}
-          WHERE submission_id=${submission.id}::uuid AND question_id=${suggestion.questionId}::uuid
-        `;
-      }
+      await tx`
+        UPDATE amayo_quiz_answers
+        SET ai_suggested_marks=${suggestion.suggestedMarks},ai_feedback=${suggestion.feedback||null},
+          ai_rationale=${suggestion.rationale}
+        WHERE submission_id=${submission.id}::uuid AND question_id=${suggestion.questionId}::uuid
+      `;
     }
     await tx`
       UPDATE amayo_quiz_submissions
@@ -194,7 +178,7 @@ async function recordSummaryFailure(quiz:SummaryQuiz,reason:string,model:string|
 
 async function generateTopThreeSummary(quiz:SummaryQuiz){
   const rows=await db()<SummaryAnswerRow[]>`
-    SELECT s.id AS submission_id,s.submitted_at,s.ai_consent_at,
+    SELECT s.id AS submission_id,s.submitted_at,
       q.question_text,a.answer_text,q.model_answer,q.marking_scheme,q.marking_notes,
       a.marks_awarded,a.ai_rationale,q.maximum_marks
     FROM amayo_quiz_submissions s
@@ -209,7 +193,6 @@ async function generateTopThreeSummary(quiz:SummaryQuiz){
     const entry=entries.get(row.submission_id)||{
       submissionId:row.submission_id,
       submittedAt:row.submitted_at,
-      hasAiConsent:Boolean(row.ai_consent_at),
       totalMarks:0,
       maximumMarks:0,
       answers:[]
@@ -242,7 +225,7 @@ async function generateTopThreeSummary(quiz:SummaryQuiz){
     maximumMarks:entry.maximumMarks,
     answers:entry.answers.map(answer=>({
       question:answer.question_text||'Question shared outside the Forum',
-      participantAnswer:entry.hasAiConsent?answer.answer_text:null,
+      participantAnswer:answer.answer_text,
       examinerAnswer:answer.model_answer,
       markingScheme:answer.marking_scheme,
       markingNotes:answer.marking_notes,
@@ -292,7 +275,7 @@ export async function GET(request:Request){
     const status=process.env.CRON_SECRET?.trim()?401:503;
     return NextResponse.json({error:status===401?'Unauthorized schedule request.':'CRON_SECRET is not configured.'},{status});
   }
-  if(!isAiProviderAvailable())return NextResponse.json({error:'Production AI is disabled. Configure paid Gemini for an adults-only Forum before enabling OpenAI fallback.'},{status:503});
+  if(!isAiProviderAvailable())return NextResponse.json({error:'Production AI is disabled. Configure Gemini and the adults-only production setting before enabling OpenAI fallback.'},{status:503});
 
   await db()`
     UPDATE amayo_quiz_ai_summaries
@@ -308,7 +291,7 @@ export async function GET(request:Request){
       AND EXISTS(SELECT 1 FROM amayo_quiz_submissions s WHERE s.quiz_id=q.id)
       AND NOT EXISTS(
         SELECT 1 FROM amayo_quiz_submissions s
-        WHERE s.quiz_id=q.id AND s.reviewed_at IS NULL AND s.ai_review_status<>'COMPLETED'
+        WHERE s.quiz_id=q.id AND s.reviewed_at IS NULL
       )
       AND NOT EXISTS(
         SELECT 1 FROM amayo_quiz_ai_summaries a

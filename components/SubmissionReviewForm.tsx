@@ -2,6 +2,7 @@
 
 import {useRouter} from 'next/navigation';
 import {useState} from 'react';
+import {formatReadableText} from '@/lib/readable-text';
 
 export type ReviewQuestion={
   questionId:string;
@@ -18,7 +19,7 @@ export type ReviewQuestion={
   aiRationale:string|null;
 };
 
-export default function SubmissionReviewForm({submissionId,questions,reviewedAt,aiReviewStatus,aiModel,aiMarkingAvailable,aiProviderDisclosure,aiConsent}:{submissionId:string;questions:ReviewQuestion[];reviewedAt:string|null;aiReviewStatus:string;aiModel:string|null;aiMarkingAvailable:boolean;aiProviderDisclosure:string;aiConsent:boolean}){
+export default function SubmissionReviewForm({submissionId,questions,reviewedAt,aiReviewStatus,aiModel,adminPlace,aiMarkingAvailable,aiProviderDisclosure}:{submissionId:string;questions:ReviewQuestion[];reviewedAt:string|null;aiReviewStatus:string;aiModel:string|null;adminPlace:number|null;aiMarkingAvailable:boolean;aiProviderDisclosure:string}){
   const router=useRouter();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -35,7 +36,7 @@ export default function SubmissionReviewForm({submissionId,questions,reviewedAt,
       const response=await fetch(`/api/admin/submissions/${submissionId}/suggestions`,{
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({questionId,externalProcessingConfirmed:true})
+        body:JSON.stringify({questionId})
       });
       const result=await response.json();
       if(!response.ok){
@@ -65,7 +66,10 @@ export default function SubmissionReviewForm({submissionId,questions,reviewedAt,
       const response=await fetch(`/api/admin/submissions/${submissionId}/review`,{
         method:'PATCH',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({answers})
+        body:JSON.stringify({
+          answers,
+          leaderboardPlace:form.get('leaderboardPlace')?Number(form.get('leaderboardPlace')):null
+        })
       });
       const result=await response.json();
       if(!response.ok){
@@ -83,21 +87,27 @@ export default function SubmissionReviewForm({submissionId,questions,reviewedAt,
 
   return <form className="quiz-editor" onSubmit={submit}>
     {reviewedAt&&<p className="session-notice">This submission already has a completed review. Saving again records a revised review in the audit history.</p>}
-    {aiReviewStatus==='COMPLETED'&&<p className="session-notice">AI marked this submission{aiModel?` with ${aiModel}`:''}. The AI marks and rationale are saved and can be used for released standings; you may enter master marks below to override them.</p>}
+    {aiReviewStatus==='COMPLETED'&&<p className="session-notice">AI suggestions were generated{aiModel?` with ${aiModel}`:''}. Review every answer and enter the final marks below before results can be released.</p>}
     {aiReviewStatus==='FAILED'&&<p className="form-error">Automatic AI marking failed. Review every answer manually before the results can be released.</p>}
     {aiReviewStatus==='PENDING'&&<p className="session-notice">AI marking is pending. You can review this submission manually if needed.</p>}
-    {aiMarkingAvailable&&!aiConsent&&<p className="session-notice">The participant did not opt in to AI processing. Mark this submission manually.</p>}
     {error&&<p className="form-error" role="alert">{error}</p>}
     {message&&<p className="session-notice" role="status">{message}</p>}
     {suggestionError&&<p className="form-error" role="alert">{suggestionError}</p>}
+    <fieldset className="question-fieldset leaderboard-place-field">
+      <legend>Admin leaderboard position</legend>
+      <p>Set the official position for this participant. Leave blank to use the score-based position.</p>
+      <label htmlFor="leaderboardPlace">Position (1 = winner)
+        <input id="leaderboardPlace" name="leaderboardPlace" type="number" min="1" max="999" step="1" defaultValue={adminPlace??''}/>
+      </label>
+    </fieldset>
     {questions.map(question=><fieldset className="question-fieldset" key={question.questionId}>
       <legend>Question {question.orderIndex} · {question.maximumMarks} marks</legend>
-      <h3>{question.questionText}</h3>
+      <h3 className="review-readable-text">{formatReadableText(question.questionText)}</h3>
       <p><b>Participant’s answer</b></p>
-      <p className="preview-question-text">{question.answerText}</p>
-      <details><summary>Model answer / marking reference</summary><p>{question.modelAnswer}</p>{question.markingNotes&&<p><b>Notes:</b> {question.markingNotes}</p>}</details>
+      <p className="preview-question-text">{formatReadableText(question.answerText)}</p>
+      <section className="review-answer-reference"><h4>Official answer / marking reference</h4><p className="preview-question-text">{formatReadableText(question.modelAnswer)}</p>{question.markingNotes&&<p className="preview-question-text"><b>Notes:</b> {formatReadableText(question.markingNotes)}</p>}</section>
       {question.aiSuggestedMarks!==null&&<div className="session-notice"><b>Saved AI mark: {question.aiSuggestedMarks} / {question.maximumMarks}</b>{question.aiRationale&&<p><b>AI rationale:</b> {question.aiRationale}</p>}{question.aiFeedback&&<p><b>AI feedback:</b> {question.aiFeedback}</p>}</div>}
-      {aiMarkingAvailable&&aiConsent&&<button className="button-outline" type="button" disabled={Boolean(suggestionBusy)} onClick={()=>requestSuggestion(question.questionId)}>{suggestionBusy===question.questionId?'Requesting suggestion…':'Get optional AI suggestion'}</button>}
+      {aiMarkingAvailable&&<button className="button-outline" type="button" disabled={Boolean(suggestionBusy)} onClick={()=>requestSuggestion(question.questionId)}>{suggestionBusy===question.questionId?'Marking with AI…':'Mark this answer with AI'}</button>}
       {suggestions[question.questionId]&&<div className="session-notice" role="status"><b>AI suggestion only — not saved or final ({suggestions[question.questionId].provider}, {suggestions[question.questionId].model}):</b><p>Suggested marks: {suggestions[question.questionId].suggestedMarks} / {question.maximumMarks}</p><p>Rationale: {suggestions[question.questionId].rationale}</p><p>Suggested feedback: {suggestions[question.questionId].feedback}</p><p>Review the answer yourself and enter the final marks and feedback below.</p></div>}
       <label htmlFor={`marks-${question.questionId}`}>Marks awarded (0–{question.maximumMarks})
         <input id={`marks-${question.questionId}`} name={`marks-${question.questionId}`} type="number" min="0" max={question.maximumMarks} step="0.01" defaultValue={question.marksAwarded??''} required/>
