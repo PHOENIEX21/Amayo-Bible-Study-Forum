@@ -97,6 +97,9 @@ h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:500;letter-spacing
 .field{display:grid;gap:8px;margin:17px 0}
 .field label{font-weight:800;font-size:14px;color:#263c62}
 .field input,.field textarea,.field select{width:100%;min-height:47px;padding:11px 12px;border:1px solid #cbd4e2;border-radius:7px;background:#fff;color:var(--ink)}
+.password-input-wrap{position:relative}
+.password-input-wrap input{padding-right:74px}
+.password-toggle{position:absolute;top:50%;right:10px;transform:translateY(-50%);padding:5px 7px;border:0;background:transparent;color:var(--forest);font-size:12px;font-weight:900}
 .field textarea{min-height:88px;resize:vertical}
 .field input:focus,.field textarea:focus,.field select:focus{outline:3px solid #e4b42455;border-color:#c49a17}
 .form-error,.notice-error{padding:12px;border-radius:7px;background:#fff0ee;color:var(--red)}
