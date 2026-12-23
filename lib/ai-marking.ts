@@ -126,7 +126,7 @@ export function getConfiguredAiProviders():AiProviderConfig[]{
       id:'gemini',
       name:'Google Gemini',
       apiKey:geminiKey,
-      model:process.env.GEMINI_MODEL?.trim()||'gemini-3.5-flash-lite'
+      model:process.env.GEMINI_MODEL?.trim()||'gemini-2.0-flash-lite'
     });
   }
   const openAiKey=process.env.OPENAI_API_KEY?.trim();
@@ -238,7 +238,9 @@ async function requestProviderText(provider:AiProviderConfig,request:AiTextReque
     const errorMessage=typeof errorValue==='object'&&errorValue!==null&&'message' in errorValue?errorValue.message:null;
     const quotaExceeded=provider.id==='gemini'&&(response.status===429||errorStatus==='RESOURCE_EXHAUSTED'||errorCode===429
       ||(typeof errorMessage==='string'&&/quota|rate.?limit|resource_exhausted/i.test(errorMessage)));
-    const fallbackEligible=provider.id==='gemini'&&(quotaExceeded||[500,502,503].includes(response.status));
+    const modelUnavailable=provider.id==='gemini'&&(response.status===404||errorCode===404
+      ||(typeof errorMessage==='string'&&/not found|not supported|unsupported|invalid model/i.test(errorMessage)));
+    const fallbackEligible=provider.id==='gemini'&&(quotaExceeded||modelUnavailable||[500,502,503].includes(response.status));
     return {ok:false as const,error:`${provider.name} returned HTTP ${response.status}.`,
       provider:provider.name,model:provider.model,fallbackEligible};
   }
@@ -262,7 +264,7 @@ async function requestAiText(request:AiTextRequest):Promise<AiTextResult>{
       continue;
     }
     if(providers[index].id==='gemini'&&result.fallbackEligible){
-      return {...result,error:'Gemini is unavailable. Enable a billed OpenAI fallback to continue.'};
+      return {...result,error:'Gemini is unavailable or its configured model is not supported. Check GEMINI_MODEL or enable OpenAI fallback.'};
     }
     return result;
   }

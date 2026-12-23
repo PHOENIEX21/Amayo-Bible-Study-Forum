@@ -25,6 +25,23 @@ export async function PATCH(request:Request,{params}:RouteContext){
     const result=await db().begin(async tx=>{
       const [quiz]=await tx`SELECT * FROM amayo_quizzes WHERE id=${id}::uuid FOR UPDATE`;
       if(!quiz)return {kind:'missing' as const};
+      if(quiz.status==='PUBLISHED'||quiz.status==='CLOSED'||quiz.status==='ARCHIVED'){
+        await tx`
+          UPDATE amayo_quizzes SET title=${data.title},instructions=${data.instructions||null},
+            opening_at=${data.openingAt},closing_at=${data.closingAt},
+            result_release_at=${data.resultReleaseAt||null},timezone=${data.timezone},updated_at=now()
+          WHERE id=${id}::uuid
+        `;
+        await tx`
+          INSERT INTO amayo_audit_events(actor_id,action,entity,entity_id,previous_data,new_data)
+          VALUES(${session.userId},'QUIZ_SETTINGS_EDITED','quiz',${id}::uuid,
+            ${JSON.stringify({status:quiz.status,openingAt:quiz.opening_at,closingAt:quiz.closing_at,
+              resultReleaseAt:quiz.result_release_at,timezone:quiz.timezone})}::jsonb,
+            ${JSON.stringify({status:quiz.status,openingAt:data.openingAt,closingAt:data.closingAt,
+              resultReleaseAt:data.resultReleaseAt||null,timezone:data.timezone})}::jsonb)
+        `;
+        return {kind:'settings_updated' as const,version:quiz.current_version};
+      }
       if(quiz.status!=='DRAFT')return {kind:'locked' as const};
       const version=quiz.current_version+1;
       const snapshot={title:data.title,quizType:data.quizType,instructions:data.instructions||null,questions:data.questions};
@@ -41,7 +58,7 @@ export async function PATCH(request:Request,{params}:RouteContext){
       for(const [index,question] of data.questions.entries()){
         await tx`
           INSERT INTO amayo_quiz_questions(quiz_id,version,order_index,question_text,model_answer,marking_scheme,maximum_marks,marking_notes)
-          VALUES(${id}::uuid,${version},${index+1},${question.questionText},${question.modelAnswer},${question.markingScheme},${question.maximumMarks},${question.markingNotes||null})
+          VALUES(${id}::uuid,${version},${index+1},${question.questionText},${question.modelAnswer},${question.markingScheme||question.modelAnswer},${question.maximumMarks},${question.markingNotes||null})
         `;
       }
       await tx`
@@ -54,6 +71,7 @@ export async function PATCH(request:Request,{params}:RouteContext){
     });
     if(result.kind==='missing')return NextResponse.json({error:'Quiz not found'},{status:404});
     if(result.kind==='locked')return NextResponse.json({error:'Only drafts can be edited. Published quiz versions are locked.'},{status:409});
+    if(result.kind==='settings_updated')return NextResponse.json({ok:true,version:result.version});
     return NextResponse.json({ok:true,version:result.version});
   }catch(error){
     if(error instanceof z.ZodError)return NextResponse.json({error:'Check the quiz details. Daily quizzes need one examiner answer; other quizzes need 1 to 10 complete questions and valid dates.'},{status:400});
