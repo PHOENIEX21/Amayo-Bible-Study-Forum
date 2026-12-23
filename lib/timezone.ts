@@ -55,3 +55,17 @@ export function isTimeZone(value:string){
     return false;
   }
 }
+
+export function forumDayLabel(value:Date|string,timeZone:string){
+  const instant=new Date(value);
+  const dateKey=new Intl.DateTimeFormat('en-CA',{
+    timeZone,year:'numeric',month:'2-digit',day:'2-digit'
+  }).format(instant);
+  const todayKey=new Intl.DateTimeFormat('en-CA',{
+    timeZone,year:'numeric',month:'2-digit',day:'2-digit'
+  }).format(new Date());
+  const formatted=new Intl.DateTimeFormat('en-NG',{
+    dateStyle:'long',timeZone
+  }).format(instant);
+  return dateKey===todayKey?`Today · ${formatted}`:formatted;
+}

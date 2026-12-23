@@ -26,6 +26,11 @@ const adminLinks=[
   {href:'/profile',label:'Profile'}
 ];
 
+const socialLinks=[
+  {href:'https://www.facebook.com/profile.php?id=61571328855616',label:'Facebook'},
+  {href:'https://www.instagram.com/absf.75?gwpx=aTRuem16dmo0bmpn',label:'Instagram'}
+];
+
 export default function SiteNavigation({role,signOut}:SiteNavigationProps){
   const pathname=usePathname();
   const [open,setOpen]=useState(false);
@@ -39,6 +44,7 @@ export default function SiteNavigation({role,signOut}:SiteNavigationProps){
     <button className="nav-menu-toggle" type="button" aria-expanded={open} aria-controls="site-menu" onClick={()=>setOpen(current=>!current)}><span className="nav-menu-icon" aria-hidden="true"><i/><i/><i/></span><span>{open?'Close':'Menu'}</span></button>
       <div className={`nav-menu-links${open?' is-open':''}`} id="site-menu">
         {links.map(link=><Link key={link.href} className={'cta' in link&&link.cta?'nav-cta':undefined} href={link.href} aria-current={pathname===link.href?'page':undefined} onClick={closeMenu}>{link.label}</Link>)}
+        {socialLinks.map(link=><a key={link.href} href={link.href} target="_blank" rel="noreferrer" onClick={closeMenu}>{link.label}</a>)}
         {role&&<form action={signOut} onSubmit={closeMenu}><button className="nav-button" type="submit">Sign out</button></form>}
       </div>
   </nav>;

@@ -15,7 +15,6 @@ type ResultRow={
   timezone:string;
   submitted_at:Date|string;
   reviewed_at:Date|string|null;
-  ai_review_status:string;
   release_at:Date|string;
   is_available:boolean;
 };
@@ -51,9 +50,9 @@ export default async function ParticipantResultPage({params}:RouteContext){
   const {submissionId}=await params;
   if(!z.string().uuid().safeParse(submissionId).success)notFound();
   const [result]=await db()<ResultRow[]>`
-    SELECT s.id,s.quiz_id,q.title,q.timezone,s.submitted_at,s.reviewed_at,s.ai_review_status,
+    SELECT s.id,s.quiz_id,q.title,q.timezone,s.submitted_at,s.reviewed_at,
       COALESCE(q.result_release_at,q.closing_at) AS release_at,
-      ((s.reviewed_at IS NOT NULL OR s.ai_review_status='COMPLETED')
+      (s.reviewed_at IS NOT NULL
         AND COALESCE(q.result_release_at,q.closing_at)<=now()) AS is_available
     FROM amayo_quiz_submissions s
     JOIN amayo_quizzes q ON q.id=s.quiz_id
@@ -61,8 +60,8 @@ export default async function ParticipantResultPage({params}:RouteContext){
   `;
   if(!result)notFound();
   if(!result.is_available){
-    const marked=Boolean(result.reviewed_at||result.ai_review_status==='COMPLETED');
-    return <main className="shell page"><header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz results</span><h1>{result.title}</h1></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header><section className="empty-state"><h2>{marked?'Results are not released yet':'Your submission is awaiting review'}</h2><p>{marked?`Results are scheduled for ${forumDateTime(result.release_at,result.timezone)} (${result.timezone}).`:'Your answer has been received. Results will appear here after AI or master review and the scheduled release time.'}</p></section></main>;
+    const marked=Boolean(result.reviewed_at);
+    return <main className="shell page"><header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz results</span><h1>{result.title}</h1></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header><section className="empty-state"><h2>{marked?'Results are not released yet':'Your submission is awaiting review'}</h2><p>{marked?`Results are scheduled for ${forumDateTime(result.release_at,result.timezone)} (${result.timezone}).`:'Your answer has been received. Results will appear here after master review and the scheduled release time.'}</p></section></main>;
   }
   const answers=await db()<AnswerResult[]>`
     SELECT a.question_id,a.answer_text,a.feedback,a.marks_awarded,
@@ -77,7 +76,7 @@ export default async function ParticipantResultPage({params}:RouteContext){
   const maximumMarks=answers.reduce((total,answer)=>total+Number(answer.maximum_marks),0);
   const [reviewProgress]=await db()<ReviewProgress[]>`
     SELECT COUNT(*)::int AS submission_count,
-      COUNT(*) FILTER(WHERE reviewed_at IS NOT NULL OR ai_review_status='COMPLETED')::int AS reviewed_count
+      COUNT(*) FILTER(WHERE reviewed_at IS NOT NULL)::int AS reviewed_count
     FROM amayo_quiz_submissions WHERE quiz_id=${result.quiz_id}::uuid
   `;
   const finalStandingsReady=reviewProgress.submission_count>0&&reviewProgress.reviewed_count===reviewProgress.submission_count;
@@ -93,7 +92,7 @@ export default async function ParticipantResultPage({params}:RouteContext){
         ON x.quiz_id=a.quiz_id AND x.version=a.version AND x.id=a.question_id
       JOIN amayo_quizzes q ON q.id=s.quiz_id
       WHERE s.quiz_id=${result.quiz_id}::uuid
-        AND (s.reviewed_at IS NOT NULL OR s.ai_review_status='COMPLETED')
+        AND s.reviewed_at IS NOT NULL
         AND COALESCE(q.result_release_at,q.closing_at)<=now()
       GROUP BY s.id,u.full_name
     ), ranked AS (

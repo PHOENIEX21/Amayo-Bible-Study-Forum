@@ -2,6 +2,7 @@ import Link from 'next/link';
 import {redirect} from 'next/navigation';
 import {getSession} from '@/lib/auth';
 import {db} from '@/lib/db';
+import {forumDayLabel} from '@/lib/timezone';
 
 export const dynamic='force-dynamic';
 
@@ -17,7 +18,6 @@ type ParticipantQuiz={
   is_open:boolean;
   submitted_at:Date|string|null;
   reviewed_at:Date|string|null;
-  ai_review_status:string;
   is_review_complete:boolean;
   results_release_at:Date|string;
   is_result_released:boolean;
@@ -34,10 +34,10 @@ export default async function ParticipantHome(){
     SELECT q.id,q.title,q.quiz_type,q.opening_at,q.closing_at,q.timezone,
       (q.opening_at>now()) AS is_upcoming,
       (q.opening_at<=now() AND q.closing_at>now()) AS is_open,
-      s.id AS submission_id,s.submitted_at,s.reviewed_at,s.ai_review_status,
-      COALESCE((s.reviewed_at IS NOT NULL OR s.ai_review_status='COMPLETED'),false) AS is_review_complete,
+      s.id AS submission_id,s.submitted_at,s.reviewed_at,
+      COALESCE(s.reviewed_at IS NOT NULL,false) AS is_review_complete,
       COALESCE(q.result_release_at,q.closing_at) AS results_release_at,
-      ((s.reviewed_at IS NOT NULL OR s.ai_review_status='COMPLETED')
+      (s.reviewed_at IS NOT NULL
         AND COALESCE(q.result_release_at,q.closing_at)<=now()) AS is_result_released
     FROM amayo_quizzes q
     LEFT JOIN amayo_quiz_submissions s
@@ -60,8 +60,8 @@ export default async function ParticipantHome(){
     {quizzes.length?<section className="quiz-list" aria-label="Your quizzes">{quizzes.map(quiz=>{
       const state=quiz.submitted_at?(quiz.is_result_released?'RESULTS':quiz.is_review_complete?'MARKED':'SUBMITTED'):quiz.is_upcoming?'UPCOMING':quiz.is_open?'OPEN':'CLOSED';
       return <article className="quiz-row" key={quiz.id}>
-        <div><span className={`status ${state.toLowerCase()}`}>{state}</span><h2>{quiz.title}</h2><p>{quiz.quiz_type} · Opens {forumDateTime(quiz.opening_at,quiz.timezone)} · Closes {forumDateTime(quiz.closing_at,quiz.timezone)}</p>
-          {quiz.submitted_at&&!quiz.is_review_complete&&<p>Submitted {forumDateTime(quiz.submitted_at,quiz.timezone)}. Your answer is awaiting AI or master review.</p>}
+        <div><span className={`status ${state.toLowerCase()}`}>{state}</span><h2>{quiz.title}</h2><p>{quiz.quiz_type}{quiz.quiz_type==='DAILY'?` · ${forumDayLabel(quiz.closing_at,quiz.timezone)}`:''} · Opens {forumDateTime(quiz.opening_at,quiz.timezone)} · Closes {forumDateTime(quiz.closing_at,quiz.timezone)}</p>
+          {quiz.submitted_at&&!quiz.is_review_complete&&<p>Submitted {forumDateTime(quiz.submitted_at,quiz.timezone)}. Your answer is awaiting master review.</p>}
           {quiz.submitted_at&&quiz.is_review_complete&&!quiz.is_result_released&&<p>Your answer has been marked. Results are scheduled for {forumDateTime(quiz.results_release_at,quiz.timezone)} ({quiz.timezone}).</p>}
           {quiz.is_result_released&&<p>Your reviewed score and final standings are ready.</p>}
           {!quiz.submitted_at&&quiz.is_upcoming&&<p>This quiz is not open yet.</p>}

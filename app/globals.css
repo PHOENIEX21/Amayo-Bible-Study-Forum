@@ -269,6 +269,7 @@ body{background:linear-gradient(180deg,#f8faff 0,#fff 44rem);color:var(--ink)}
 .leaderboard-place{font-size:13px;font-weight:900;color:#566680}
 .leaderboard-entry.is-winner .leaderboard-place{color:#8b6812}
 .leaderboard-name{font-weight:800;color:#203e73;overflow-wrap:anywhere}
+.consistency-dates{display:block;margin-top:5px;color:var(--muted);font-size:12px;font-weight:600;line-height:1.55}
 .leaderboard-entry strong{font-variant-numeric:tabular-nums;color:#183866}
 .leaderboard-winner{display:flex;align-items:center;gap:10px;min-width:0}
 .leaderboard-avatar{width:52px;height:52px;flex:0 0 auto;border:2px solid #e2b731;border-radius:50%;object-fit:cover;background:#f6f8fc}
@@ -442,7 +443,8 @@ body{background:linear-gradient(180deg,#f8faff 0,#fff 44rem);color:var(--ink)}
   .ai-chat-dialog .ai-chat-header h2{font-size:20px;line-height:1.25}
   .ai-chat-dialog .ai-chat-header-actions{gap:5px}
   .ai-chat-dialog .ai-chat-state{display:none}
-  .ai-chat-launcher{right:14px;bottom:14px}
+  .ai-chat-launcher{right:14px;bottom:14px;display:flex!important;width:56px;height:56px;padding:0;justify-content:center;border-radius:50%}
+  .ai-chat-launcher span:last-child{display:none}
   .ai-chat-composer{padding:12px}
   .ai-chat-suggestions{display:grid}
   .ai-chat-suggestions button{width:100%}
