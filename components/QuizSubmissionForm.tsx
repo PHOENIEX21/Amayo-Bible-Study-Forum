@@ -2,14 +2,14 @@
 
 import Link from 'next/link';
 import {useState} from 'react';
+import {formatReadableText} from '@/lib/readable-text';
 
 type QuizQuestion={id:string;orderIndex:number;questionText:string;maximumMarks:number};
 
-export default function QuizSubmissionForm({quizId,quizType,questions,aiMarkingAvailable,aiProviderDisclosure}:{quizId:string;quizType:string;questions:QuizQuestion[];aiMarkingAvailable:boolean;aiProviderDisclosure:string}){
+export default function QuizSubmissionForm({quizId,quizType,questions}:{quizId:string;quizType:string;questions:QuizQuestion[]}){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [submitted,setSubmitted]=useState(false);
-  const [aiConsent,setAiConsent]=useState(false);
   const [submissionMessage,setSubmissionMessage]=useState('');
 
   async function submit(event:React.FormEvent<HTMLFormElement>){
@@ -22,20 +22,14 @@ export default function QuizSubmissionForm({quizId,quizType,questions,aiMarkingA
       const response=await fetch(`/api/participant/quizzes/${quizId}/submit`,{
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({answers,externalProcessingConfirmed:aiConsent})
+        body:JSON.stringify({answers})
       });
       const result=await response.json();
       if(!response.ok){
         setError(result.error||'Could not submit your answers.');
         return;
       }
-      setSubmissionMessage(result.aiReviewStatus==='COMPLETED'
-        ?'Your answer was submitted and AI-marked. The master can review or adjust the marks.'
-        :result.aiReviewStatus==='FAILED'
-          ?'Your answer was saved, but AI marking could not finish. The master can review it manually.'
-          :aiConsent
-            ?'Your answer was saved. The master may request AI marking before the quiz closes, or it will be marked automatically after closing; the master can review or adjust the marks.'
-            :'Your answer was saved. The master will review it manually.');
+      setSubmissionMessage('Your answer was saved. The quiz master will review it.');
       setSubmitted(true);
     }catch{
       setError('Could not reach the Forum. Check your connection and try again.');
@@ -50,13 +44,12 @@ export default function QuizSubmissionForm({quizId,quizType,questions,aiMarkingA
     {error&&<p className="form-error" role="alert">{error}</p>}
     {questions.map(question=><fieldset className="question-fieldset" key={question.id}>
       <legend>Question {question.orderIndex} · {question.maximumMarks} marks</legend>
-      {question.questionText?<p className="preview-question-text">{question.questionText}</p>:<p className="session-notice">The daily question is shared outside the Forum. Use that question and submit your complete answer here.</p>}
+      {question.questionText?<p className="preview-question-text">{formatReadableText(question.questionText)}</p>:<p className="session-notice">The daily question is shared outside the Forum. Use that question and submit your complete answer here.</p>}
       <label htmlFor={`answer-${question.id}`}>{quizType==='DAILY'?'Your complete answer':'Your answer'}
-        <textarea id={`answer-${question.id}`} name={`answer-${question.id}`} required maxLength={100000} rows={quizType==='DAILY'?12:8} placeholder="Write your full answer here. Long answers are supported."/>
+        <textarea id={`answer-${question.id}`} name={`answer-${question.id}`} required rows={quizType==='DAILY'?12:8} placeholder="Write your full answer here. There is no character limit."/>
       </label>
     </fieldset>)}
     <p className="session-notice">Write your full answer in the box above and submit it once. Answers cannot be changed after submission.</p>
-    {aiMarkingAvailable?<label className="ai-consent-option"><input type="checkbox" checked={aiConsent} onChange={event=>setAiConsent(event.target.checked)}/><span><strong>Allow AI marking (optional).</strong> If selected, your answer, the question (if entered), and examiner’s answer/marking guide may be sent to {aiProviderDisclosure} when the master requests a review or automatically after the quiz closes. They may also be used to explain the top-three results to the master. Your name and email are not sent. The master can review or change the marks. If unchecked, the master marks your answer manually.</span></label>:<p className="session-notice">Automatic AI marking is not configured. The master will review your answer manually.</p>}
     <button className="button-primary" type="submit" disabled={busy}>{busy?'Submitting answer…':'Submit answer'}</button>
   </form>;
 }
