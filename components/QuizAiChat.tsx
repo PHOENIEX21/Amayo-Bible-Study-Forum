@@ -14,10 +14,13 @@ type ReviewResult={
     summary:string;
     topThree:{entryLabel:string;place:number;explanation:string}[];
   };
+
   summaryProvider?:string;
   summaryModel?:string;
   leaderboard?:{label:string;score:number;maximum:number}[];
 };
+
+const aiConsentSessionKey='amayo-ai-processing-confirmed';
 
 function ChatMessage({message}:{message:Message}){
   const [expanded,setExpanded]=useState(false);
@@ -46,6 +49,14 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
   const [menuOpen,setMenuOpen]=useState(false);
   const messagesEnd=useRef<HTMLDivElement>(null);
   const messagesContainer=useRef<HTMLDivElement>(null);
+
+  useEffect(()=>{
+    try{
+      setExternalProcessingConfirmed(sessionStorage.getItem(aiConsentSessionKey)==='true');
+    }catch{
+      setExternalProcessingConfirmed(false);
+    }
+  },[]);
 
   useEffect(()=>{
     let active=true;
@@ -139,7 +150,6 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
       rememberConversation(result.conversationId,question);
       setMessage('');
       setWorkStatus('');
-      setExternalProcessingConfirmed(false);
     }catch{
       setError('Could not reach the Forum. Try again.');
     }finally{
@@ -215,7 +225,6 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
       if(!saveResponse.ok)throw new Error(saved.error||'Could not save this chat.');
       setConversationId(saved.conversationId);
       rememberConversation(saved.conversationId,prompt);
-      setExternalProcessingConfirmed(false);
       router.refresh();
     }catch{
       setError('Could not reach the Forum. Try again.');
@@ -251,7 +260,16 @@ export default function QuizAiChat({quizId,available,aiProviderDisclosure}:{quiz
           {error&&<p className="form-error ai-chat-error" role="alert">{error}</p>}
           <div className="ai-chat-composer">
             <label className="ai-consent-option ai-chat-consent">
-              <input type="checkbox" checked={externalProcessingConfirmed} onChange={event=>setExternalProcessingConfirmed(event.target.checked)} required/>
+              <input type="checkbox" checked={externalProcessingConfirmed} onChange={event=>{
+                const confirmed=event.target.checked;
+                setExternalProcessingConfirmed(confirmed);
+                try{
+                  if(confirmed)sessionStorage.setItem(aiConsentSessionKey,'true');
+                  else sessionStorage.removeItem(aiConsentSessionKey);
+                }catch{
+                  // The consent still applies to this open page when browser storage is unavailable.
+                }
+              }} required/>
               <span>Send this message and the participant names/answers needed to answer it to {aiProviderDisclosure}. Email addresses are excluded.</span>
             </label>
             <form className="ai-chat-form" onSubmit={sendMessage}>
