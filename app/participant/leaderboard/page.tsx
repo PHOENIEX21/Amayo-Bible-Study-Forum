@@ -3,6 +3,7 @@ import {redirect} from 'next/navigation';
 import {getSession} from '@/lib/auth';
 import {db} from '@/lib/db';
 import {formatPublicName} from '@/lib/participation';
+import {formatParticipantText} from '@/lib/readable-text';
 
 export const dynamic='force-dynamic';
 
@@ -124,7 +125,7 @@ export default async function DailyLeaderboardPage(){
     {quizzes.map((quiz,index)=>{
       const winners=quiz.entries.filter(entry=>entry.place===1).length;
       return <section className="panel result-leaderboard" key={`${quiz.title}-${index}`}>
-        <div className="leaderboard-heading"><div><h2>{quiz.title}</h2><p>{new Intl.DateTimeFormat('en-NG',{dateStyle:'long',timeZone:quiz.timezone}).format(new Date(quiz.closingAt))} · {quiz.entries.length} marked submission{quiz.entries.length===1?'':'s'}</p></div><span className="status published">{winners>1?'JOINT WINNERS':'WINNER'}</span></div>
+        <div className="leaderboard-heading"><div><h2>{formatParticipantText(quiz.title)}</h2><p>{new Intl.DateTimeFormat('en-NG',{dateStyle:'long',timeZone:quiz.timezone}).format(new Date(quiz.closingAt))} · {quiz.entries.length} marked submission{quiz.entries.length===1?'':'s'}</p></div><span className="status published">{winners>1?'JOINT WINNERS':'WINNER'}</span></div>
         <ol className="leaderboard-list">{quiz.entries.map(entry=><li className={`leaderboard-entry${entry.place===1?' is-winner':''}`} key={entry.submission_id}>
           <span className="leaderboard-place">{entry.place===1?(winners>1?'Joint winner':'Winner'):`#${entry.place}`}</span>
           <span className="leaderboard-winner">

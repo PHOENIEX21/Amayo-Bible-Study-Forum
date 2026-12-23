@@ -5,6 +5,7 @@ import {getSession} from '@/lib/auth';
 import {db} from '@/lib/db';
 import QuizSubmissionForm from '@/components/QuizSubmissionForm';
 import {forumDayLabel} from '@/lib/timezone';
+import {formatParticipantText} from '@/lib/readable-text';
 
 export const dynamic='force-dynamic';
 
@@ -51,8 +52,8 @@ export default async function ParticipantQuizPage({params}:RouteContext){
   `;
   if(!questions.length)notFound();
   return <main className="shell page">
-    <header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz participation</span><h1>{quiz.title}</h1><p>{quiz.quiz_type==='DAILY'?`${forumDayLabel(quiz.closing_at,quiz.timezone)} · `:''}Closes {forumDateTime(quiz.closing_at,quiz.timezone)} ({quiz.timezone}).</p></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header>
-    {quiz.instructions&&<section className="panel"><h2>Instructions</h2><p>{quiz.instructions}</p></section>}
+    <header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz participation</span><h1>{formatParticipantText(quiz.title)}</h1><p>{quiz.quiz_type==='DAILY'?`${forumDayLabel(quiz.closing_at,quiz.timezone)} · `:''}Closes {forumDateTime(quiz.closing_at,quiz.timezone)} ({quiz.timezone}).</p></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header>
+    {quiz.instructions&&<section className="panel"><h2>Instructions</h2><p>{formatParticipantText(quiz.instructions)}</p></section>}
     <QuizSubmissionForm quizId={quiz.id} quizType={quiz.quiz_type} questions={questions.map(question=>({id:question.id,orderIndex:question.order_index,questionText:question.question_text,maximumMarks:Number(question.maximum_marks)}))}/>
   </main>;
 }

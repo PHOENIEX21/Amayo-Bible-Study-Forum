@@ -3,6 +3,7 @@ import {redirect} from 'next/navigation';
 import {getSession} from '@/lib/auth';
 import {db} from '@/lib/db';
 import {forumDayLabel} from '@/lib/timezone';
+import {formatParticipantText} from '@/lib/readable-text';
 
 export const dynamic='force-dynamic';
 
@@ -60,7 +61,7 @@ export default async function ParticipantHome(){
     {quizzes.length?<section className="quiz-list" aria-label="Your quizzes">{quizzes.map(quiz=>{
       const state=quiz.submitted_at?(quiz.is_result_released?'RESULTS':quiz.is_review_complete?'MARKED':'SUBMITTED'):quiz.is_upcoming?'UPCOMING':quiz.is_open?'OPEN':'CLOSED';
       return <article className="quiz-row" key={quiz.id}>
-        <div><span className={`status ${state.toLowerCase()}`}>{state}</span><h2>{quiz.title}</h2><p>{quiz.quiz_type}{quiz.quiz_type==='DAILY'?` · ${forumDayLabel(quiz.closing_at,quiz.timezone)}`:''} · Opens {forumDateTime(quiz.opening_at,quiz.timezone)} · Closes {forumDateTime(quiz.closing_at,quiz.timezone)}</p>
+        <div><span className={`status ${state.toLowerCase()}`}>{state}</span><h2>{formatParticipantText(quiz.title)}</h2><p>{quiz.quiz_type}{quiz.quiz_type==='DAILY'?` · ${forumDayLabel(quiz.closing_at,quiz.timezone)}`:''} · Opens {forumDateTime(quiz.opening_at,quiz.timezone)} · Closes {forumDateTime(quiz.closing_at,quiz.timezone)}</p>
           {quiz.submitted_at&&!quiz.is_review_complete&&<p>Submitted {forumDateTime(quiz.submitted_at,quiz.timezone)}. Your answer is awaiting master review.</p>}
           {quiz.submitted_at&&quiz.is_review_complete&&!quiz.is_result_released&&<p>Your answer has been marked. Results are scheduled for {forumDateTime(quiz.results_release_at,quiz.timezone)} ({quiz.timezone}).</p>}
           {quiz.is_result_released&&<p>Your reviewed score and final standings are ready.</p>}

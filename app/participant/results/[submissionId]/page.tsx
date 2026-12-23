@@ -3,6 +3,7 @@ import {notFound,redirect} from 'next/navigation';
 import {z} from 'zod';
 import {getSession} from '@/lib/auth';
 import {db} from '@/lib/db';
+import {formatParticipantText} from '@/lib/readable-text';
 import {formatPublicName} from '@/lib/participation';
 
 export const dynamic='force-dynamic';
@@ -61,7 +62,7 @@ export default async function ParticipantResultPage({params}:RouteContext){
   if(!result)notFound();
   if(!result.is_available){
     const marked=Boolean(result.reviewed_at);
-    return <main className="shell page"><header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz results</span><h1>{result.title}</h1></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header><section className="empty-state"><h2>{marked?'Results are not released yet':'Your submission is awaiting review'}</h2><p>{marked?`Results are scheduled for ${forumDateTime(result.release_at,result.timezone)} (${result.timezone}).`:'Your answer has been received. Results will appear here after master review and the scheduled release time.'}</p></section></main>;
+    return <main className="shell page"><header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz results</span><h1>{formatParticipantText(result.title)}</h1></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header><section className="empty-state"><h2>{marked?'Results are not released yet':'Your submission is awaiting review'}</h2><p>{marked?`Results are scheduled for ${forumDateTime(result.release_at,result.timezone)} (${result.timezone}).`:'Your answer has been received. Results will appear here after master review and the scheduled release time.'}</p></section></main>;
   }
   const answers=await db()<AnswerResult[]>`
     SELECT a.question_id,a.answer_text,a.feedback,a.marks_awarded,
@@ -105,7 +106,7 @@ export default async function ParticipantResultPage({params}:RouteContext){
   const currentStanding=standings.find(standing=>standing.submission_id===result.id);
   const winnerCount=standings.filter(standing=>standing.place===1).length;
   return <main className="shell page">
-    <header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz results</span><h1>{result.title}</h1><p>Submitted {forumDateTime(result.submitted_at,result.timezone)} · Released {forumDateTime(result.release_at,result.timezone)}</p></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header>
+    <header className="page-head"><div><span className="eyebrow" style={{color:'#946e28'}}>Quiz results</span><h1>{formatParticipantText(result.title)}</h1><p>Submitted {forumDateTime(result.submitted_at,result.timezone)} · Released {forumDateTime(result.release_at,result.timezone)}</p></div><Link className="button-outline" href="/participant">Back to quizzes</Link></header>
     <section className="panel result-summary"><h2>Your score</h2><p><strong>{formatMarks(totalMarks)} / {formatMarks(maximumMarks)}</strong></p>{finalStandingsReady&&currentStanding&&<p className="result-rank">Your final position: #{currentStanding.place} of {standings.length}</p>}</section>
     {finalStandingsReady?    <section className="panel result-leaderboard" aria-labelledby="leaderboard-title">
       <div className="leaderboard-heading"><div><h2 id="leaderboard-title">Final standings</h2><p>All {standings.length} submissions have been marked and released.</p></div><span className="status published">{winnerCount>1?'JOINT WINNERS':'WINNER CONFIRMED'}</span></div>
@@ -116,10 +117,10 @@ export default async function ParticipantResultPage({params}:RouteContext){
       </li>)}</ol>
     </section>:<section className="empty-state"><h2>Final standings are being prepared</h2><p>{reviewProgress.submission_count-reviewProgress.reviewed_count} submission{reviewProgress.submission_count-reviewProgress.reviewed_count===1?' is':'s are'} still awaiting marking. Your score is ready, but the winner will be confirmed after every submission is marked and results are released.</p></section>}
     <section className="quiz-editor" aria-label="Reviewed answers">{answers.map(answer=><article className="question-fieldset" key={answer.question_id}>
-      <span className="eyebrow" style={{color:'#946e28'}}>Question {answer.order_index}</span><h2>{answer.question_text}</h2>
-      <p><b>Your answer</b></p><p className="preview-question-text">{answer.answer_text}</p>
+      <span className="eyebrow" style={{color:'#946e28'}}>Question {answer.order_index}</span><h2>{formatParticipantText(answer.question_text)}</h2>
+      <p><b>Your answer</b></p><p className="preview-question-text">{formatParticipantText(answer.answer_text)}</p>
       <p><b>Score:</b> {formatMarks(Number(answer.marks_awarded))} / {formatMarks(Number(answer.maximum_marks))}</p>
-      {answer.feedback&&<p><b>Feedback:</b> {answer.feedback}</p>}
+      {answer.feedback&&<p><b>Feedback:</b> {formatParticipantText(answer.feedback)}</p>}
     </article>)}</section>
   </main>;
 }

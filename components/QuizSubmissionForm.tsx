@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import {useState} from 'react';
-import {formatReadableText} from '@/lib/readable-text';
+import {formatParticipantText} from '@/lib/readable-text';
 
 type QuizQuestion={id:string;orderIndex:number;questionText:string;maximumMarks:number};
 
@@ -44,7 +44,7 @@ export default function QuizSubmissionForm({quizId,quizType,questions}:{quizId:s
     {error&&<p className="form-error" role="alert">{error}</p>}
     {questions.map(question=><fieldset className="question-fieldset" key={question.id}>
       <legend>Question {question.orderIndex} · {question.maximumMarks} marks</legend>
-      {question.questionText?<p className="preview-question-text">{formatReadableText(question.questionText)}</p>:<p className="session-notice">The daily question is shared outside the Forum. Use that question and submit your complete answer here.</p>}
+      {question.questionText?<p className="preview-question-text">{formatParticipantText(question.questionText)}</p>:<p className="session-notice">The daily question is shared outside the Forum. Use that question and submit your complete answer here.</p>}
       <label htmlFor={`answer-${question.id}`}>{quizType==='DAILY'?'Your complete answer':'Your answer'}
         <textarea id={`answer-${question.id}`} name={`answer-${question.id}`} required rows={quizType==='DAILY'?12:8} placeholder="Write your full answer here. There is no character limit."/>
       </label>

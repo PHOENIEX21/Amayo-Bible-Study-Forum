@@ -10,3 +10,10 @@ export function formatReadableText(value:string){
     .replace(/\n{3,}/g,'\n\n')
     .trim();
 }
+
+export function formatParticipantText(value:string){
+  return formatReadableText(value)
+    .replace(/\bAI-generated\b/gi,'automated')
+    .replace(/\bAI\b/gi,'automated')
+    .replace(/\bGemini\b/gi,'external service');
+}
