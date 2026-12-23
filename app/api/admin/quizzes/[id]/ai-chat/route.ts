@@ -315,7 +315,7 @@ export async function GET(request:Request,{params}:RouteContext){
       messages=await db()<ChatMessage[]>`
         SELECT role,content,created_at FROM amayo_ai_chat_messages
         WHERE thread_id=${selectedId}::uuid
-        ORDER BY created_at,id
+        ORDER BY created_at,CASE role WHEN 'user' THEN 0 ELSE 1 END,id
       `;
     }
     return NextResponse.json({conversations,messages,conversationId:selectedId||null},{headers:{'Cache-Control':'no-store'}});
@@ -496,7 +496,7 @@ export async function POST(request:Request,{params}:RouteContext){
     const history=await db()<ChatMessage[]>`
       SELECT role,content,created_at FROM amayo_ai_chat_messages
       WHERE thread_id=${thread.id}::uuid
-      ORDER BY created_at DESC,id DESC
+      ORDER BY created_at DESC,CASE role WHEN 'assistant' THEN 0 ELSE 1 END,id DESC
       LIMIT 12
     `;
     history.reverse();
